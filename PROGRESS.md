@@ -1,0 +1,86 @@
+# Progress
+
+One line per roadmap day (see [PLAN.md](PLAN.md)). The daily build works on the
+first unchecked day. Days are tracked by number, not calendar date.
+
+
+## Phase 1 — Foundations
+
+- [x] Day 1 — Set up the repo: Go module, MIT license, README stub, CONTRIBUTING, code of conduct,…
+  - 2026-12-11: Go module (`go 1.20` directive), `featherlight help`/`version` with tests, Makefile (build/test/cross/cross-legacy/gate), `scripts/gate.sh`, CI (gofmt, vet, race tests, build on stable Go), README, CONTRIBUTING, CODE_OF_CONDUCT, SECURITY, CHANGELOG, PLAN/PROGRESS/KNOWN_ISSUES.
+  - Decisions: layout `cmd/featherlight` + `internal/*`; no-args shows help until chat lands on Day 8; short original code of conduct inspired by Contributor Covenant 2.1. Go 1.20.14 built from source here because proxy.golang.org is blocked in the build workspace.
+  - Follow-up for Day 2: add the Go 1.20 job and the cross-build matrix to CI.
+- [ ] Day 2 — Pin two toolchains: a legacy build on Go 1.20 for Windows 7/8 and macOS 10.13–10.14,…
+- [ ] Day 3 — Write a minimal Messages API client with plain `net/http` (no SDK), and map API errors…
+- [ ] Day 4 — Add streaming: a server-sent-events parser for streamed replies, tested against…
+- [ ] Day 5 — Add config and key storage: per-OS config folder, a `featherlight setup` wizard, key…
+- [ ] Day 6 — Add a model picker: fetch the model list from the API, cache it, default to a fast…
+- [ ] Day 7 — Review week 1: cross-compile every target, fix issues, tag v0.1.0-alpha (`featherlight…
+
+## Phase 2 — Terminal chat
+
+- [ ] Day 8 — Interactive chat with multi-turn history and basic line editing.
+- [ ] Day 9 — Stream replies to the terminal; Ctrl-C stops a reply without quitting.
+- [ ] Day 10 — Windows console support: UTF-8, color only where the console supports it, plain…
+- [ ] Day 11 — Slash commands: `/new` `/model` `/save` `/load` `/clear` `/cost` `/help` `/quit`.
+- [ ] Day 12 — Save conversations as JSON with Markdown export; list and resume past chats.
+- [ ] Day 13 — Cost meter: token usage per reply, session totals, a user-editable price table, and a…
+- [ ] Day 14 — Context management: trim old turns at a token budget; use prompt caching to cut cost.
+- [ ] Day 15 — Flaky-network handling: timeouts, retry with backoff on rate-limit and overload…
+- [ ] Day 16 — Attach text files (`/attach`) with a size limit; multi-line paste mode.
+- [ ] Day 17 — Review, write terminal user docs, tag v0.2.0-beta.
+
+## Phase 3 — Light web page
+
+- [ ] Day 18 — Local web server bound to 127.0.0.1 only, with a per-session token and CSRF…
+- [ ] Day 19 — Server-rendered chat page that works with plain form posts and no JavaScript.
+- [ ] Day 20 — CSS for small screens (1024×600 and up), no web fonts, whole page under 30 KB.
+- [ ] Day 21 — Optional ES5 JavaScript (no build step) that streams replies, with a polling fallback…
+- [ ] Day 22 — Conversation sidebar: list, rename, search, delete (to a trash folder).
+- [ ] Day 23 — Server-side Markdown rendering with HTML sanitizing; code blocks with copy buttons.
+- [ ] Day 24 — Light, dark and high-contrast themes.
+- [ ] Day 25 — Image attach: the server shrinks images before sending, to save bandwidth and cost.
+- [ ] Day 26 — Settings page: masked key, model, max reply length, spending cap, theme.
+- [ ] Day 27 — Accessibility: keyboard-only use, screen-reader labels, large-text mode.
+- [ ] Day 28 — Low-bandwidth mode: gzip, shorter default replies, no-streaming option.
+- [ ] Day 29 — Optional "use from my phone on the same Wi-Fi" mode, off by default and PIN-protected.
+- [ ] Day 30 — Security review: threat model, key handling, XSS tests, `govulncheck` dependency audit.
+- [ ] Day 31 — Performance pass on a throttled VM (1 CPU, 1 GB RAM); record RAM and CPU numbers.
+- [ ] Day 32 — Review, tag v0.3.0-beta.
+
+## Phase 4 — Packaging and old-OS testing
+
+- [ ] Day 33 — Release builds for Windows (32/64-bit), macOS (Intel legacy, Intel modern, Apple…
+- [ ] Day 34 — Windows package: zip with a double-click start file, icon and version info,…
+- [ ] Day 35 — macOS package: app wrapper plus command-line tarball, Gatekeeper instructions.
+- [ ] Day 36 — Linux packages: tarball, .deb, and an install script that verifies checksums.
+- [ ] Day 37 — Certificate fallback: old Windows 7 machines often have outdated root certificates, so…
+- [ ] Day 38 — Wrong-clock detection: a dead CMOS battery breaks secure connections; show a clear…
+- [ ] Day 39 — Virtual-machine test matrix (Windows 7 SP1, Debian i386, Ubuntu 18.04, macOS 10.13…
+- [ ] Day 40 — (Jared) Real-hardware test day on your MSI and any old laptop you can borrow, from a…
+- [ ] Day 41 — Update check: notify-only, verifies checksums, can be turned off.
+- [ ] Day 42 — Translation scaffold, English and Spanish first.
+- [ ] Day 43 — Fix bugs found in testing.
+- [ ] Day 44 — Tag v0.9.0-rc1 and publish a GitHub pre-release.
+
+## Phase 5 — Docs and community
+
+- [ ] Day 45 — README rewrite: screenshots, three-step quick start, "which download do I need?" table.
+- [ ] Day 46 — Lightweight docs site on GitHub Pages: per-OS install guides, getting an API key,…
+- [ ] Day 47 — FAQ and troubleshooting: certificate errors, clock, antivirus false alarms, 32-bit…
+- [ ] Day 48 — Contributor setup: issue templates, good-first-issue list, ROADMAP.md.
+- [ ] Day 49 — Privacy statement: no telemetry, chats stay on disk, exactly what is sent to Anthropic.
+- [ ] Day 50 — Recorded terminal demo GIF and a short screen-capture video.
+- [ ] Day 51 — (Jared) Private beta: invite 5–10 people with old laptops; collect feedback in GitHub…
+- [ ] Day 52 — Fix beta feedback.
+
+## Phase 6 — Launch
+
+- [ ] Day 53 — Final security and license audit, third-party licenses file.
+- [ ] Day 54 — Release candidate 2 and a full test-matrix rerun.
+- [ ] Day 55 — Draft launch posts (Show HN, r/opensource, r/linux, r/selfhosted, dev.to, Product…
+- [ ] Day 56 — Draft a launch Short and Facebook post for Jared's channels.
+- [ ] Day 57 — Buffer day for slipped work.
+- [ ] Day 58 — Buffer day for slipped work.
+- [ ] Day 59 — Build v1.0.0: checksums, release notes, docs freeze.
+- [ ] Day 60 — (Jared) Launch day: publish the release and the posts. Claude writes a retrospective…

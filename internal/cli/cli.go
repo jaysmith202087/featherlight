@@ -1,0 +1,160 @@
+// Package cli parses Featherlight's command line and runs the chosen command.
+//
+// Run takes its arguments and output streams as parameters (instead of
+// reading os.Args and writing to os.Stdout directly) so every command can be
+// tested without starting a process.
+package cli
+
+import (
+	"fmt"
+	"io"
+	"sort"
+	"strings"
+
+	"github.com/jaysmith202087/featherlight/internal/version"
+)
+
+// Exit codes returned by Run.
+const (
+	ExitOK    = 0 // success
+	ExitError = 1 // the command ran and failed
+	ExitUsage = 2 // the command line was wrong
+)
+
+// Env is what a command can touch: its arguments and output streams.
+type Env struct {
+	Args   []string
+	Stdout io.Writer
+	Stderr io.Writer
+}
+
+// command is one sub-command, such as "version".
+type command struct {
+	name    string
+	aliases []string
+	summary string
+	run     func(env Env) int
+}
+
+// commands returns every sub-command, in the order help lists them.
+// Later roadmap days add chat, ask, setup, models and serve here.
+func commands() []command {
+	return []command{
+		{name: "help", aliases: []string{"-h", "--help", "-help"}, summary: "Show this help", run: runHelp},
+		{name: "version", aliases: []string{"-v", "--version", "-version"}, summary: "Print version and build details", run: runVersion},
+	}
+}
+
+// Run executes the command line args (without the program name) and returns
+// a process exit code.
+func Run(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 0 {
+		// Interactive chat will become the default on Day 8. Until then
+		// running with no arguments shows help.
+		return runHelp(Env{Stdout: stdout, Stderr: stderr})
+	}
+	name, rest := args[0], args[1:]
+	cmd, ok := lookup(name)
+	if !ok {
+		fmt.Fprintf(stderr, "featherlight: unknown command %q\n", name)
+		if s := suggest(name); s != "" {
+			fmt.Fprintf(stderr, "Did you mean %q?\n", s)
+		}
+		fmt.Fprintln(stderr, "Run 'featherlight help' to see the commands.")
+		return ExitUsage
+	}
+	return cmd.run(Env{Args: rest, Stdout: stdout, Stderr: stderr})
+}
+
+func lookup(name string) (command, bool) {
+	for _, c := range commands() {
+		if c.name == name {
+			return c, true
+		}
+		for _, a := range c.aliases {
+			if a == name {
+				return c, true
+			}
+		}
+	}
+	return command{}, false
+}
+
+// suggest returns the command name closest to a mistyped one, or "" if
+// nothing is close (edit distance above 2).
+func suggest(name string) string {
+	best, bestDist := "", 3
+	for _, c := range commands() {
+		if d := editDistance(strings.ToLower(name), c.name); d < bestDist {
+			best, bestDist = c.name, d
+		}
+	}
+	return best
+}
+
+// editDistance is the Levenshtein distance between a and b.
+func editDistance(a, b string) int {
+	ra, rb := []rune(a), []rune(b)
+	prev := make([]int, len(rb)+1)
+	cur := make([]int, len(rb)+1)
+	for j := range prev {
+		prev[j] = j
+	}
+	for i := 1; i <= len(ra); i++ {
+		cur[0] = i
+		for j := 1; j <= len(rb); j++ {
+			cost := 1
+			if ra[i-1] == rb[j-1] {
+				cost = 0
+			}
+			cur[j] = min3(prev[j]+1, cur[j-1]+1, prev[j-1]+cost)
+		}
+		prev, cur = cur, prev
+	}
+	return prev[len(rb)]
+}
+
+// min3 avoids the min builtin, which Go 1.20 doesn't have.
+func min3(a, b, c int) int {
+	m := a
+	if b < m {
+		m = b
+	}
+	if c < m {
+		m = c
+	}
+	return m
+}
+
+func runHelp(env Env) int {
+	w := env.Stdout
+	fmt.Fprintln(w, "Featherlight — chat with Claude on old laptops, using your own Anthropic API key.")
+	fmt.Fprintln(w)
+	fmt.Fprintln(w, "Usage:")
+	fmt.Fprintln(w, "  featherlight <command> [arguments]")
+	fmt.Fprintln(w)
+	fmt.Fprintln(w, "Commands:")
+	cmds := commands()
+	width := 0
+	for _, c := range cmds {
+		if len(c.name) > width {
+			width = len(c.name)
+		}
+	}
+	sort.SliceStable(cmds, func(i, j int) bool { return cmds[i].name < cmds[j].name })
+	for _, c := range cmds {
+		fmt.Fprintf(w, "  %-*s  %s\n", width, c.name, c.summary)
+	}
+	fmt.Fprintln(w)
+	fmt.Fprintln(w, "Project home: https://github.com/jaysmith202087/featherlight")
+	return ExitOK
+}
+
+func runVersion(env Env) int {
+	if len(env.Args) > 0 {
+		fmt.Fprintln(env.Stderr, "featherlight: 'version' takes no arguments")
+		return ExitUsage
+	}
+	fmt.Fprintln(env.Stdout, version.Get().String())
+	return ExitOK
+}
