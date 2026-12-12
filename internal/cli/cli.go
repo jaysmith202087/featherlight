@@ -155,6 +155,19 @@ func runVersion(env Env) int {
 		fmt.Fprintln(env.Stderr, "featherlight: 'version' takes no arguments")
 		return ExitUsage
 	}
-	fmt.Fprintln(env.Stdout, version.Get().String())
+	printVersion(env.Stdout, version.Get())
 	return ExitOK
+}
+
+// printVersion writes the version line, which computers the build is for,
+// and the legacy-build warning when there is one.
+func printVersion(w io.Writer, info version.Info) {
+	fmt.Fprintln(w, info.String())
+	if s := info.Systems(); s != "" {
+		fmt.Fprintf(w, "Built for: %s\n", s)
+	}
+	if n := info.Notice(); n != "" {
+		fmt.Fprintln(w)
+		fmt.Fprintln(w, n)
+	}
 }

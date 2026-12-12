@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"runtime"
 	"strings"
+
+	"github.com/jaysmith202087/featherlight/internal/toolchain"
 )
 
 // These are overridden at build time with -ldflags "-X ...".
@@ -46,17 +48,43 @@ func Get() Info {
 }
 
 // Flavor reports whether the binary was built with the legacy toolchain
-// (Go 1.20, which still runs on Windows 7/8 and macOS 10.13–10.14) or a
+// (Go 1.20, which still runs on Windows 7/8.1 and macOS 10.13–10.14) or a
 // modern one. It returns "legacy", "modern" or "unknown".
 func (i Info) Flavor() string {
-	major, minor, ok := parseGoVersion(i.GoVersion)
+	f, ok := toolchain.FlavorOf(i.GoVersion)
 	if !ok {
 		return "unknown"
 	}
-	if major == 1 && minor <= 20 {
-		return "legacy"
+	return string(f)
+}
+
+// Systems says in plain words which computers this build is meant for, such
+// as "Windows 7 SP1, 8 and 8.1, 32-bit". It is empty for a build that is not
+// one of the release targets (for example a local build on FreeBSD).
+func (i Info) Systems() string {
+	t, ok := toolchain.Lookup(i.OS, i.Arch, toolchain.Flavor(i.Flavor()))
+	if !ok {
+		return ""
 	}
-	return "modern"
+	return t.Systems
+}
+
+// Notice returns a warning to show with the version of a legacy build, or ""
+// for a modern one. Go 1.20 no longer receives security fixes, so people who
+// can run the modern build should switch.
+func (i Info) Notice() string {
+	if i.Flavor() != string(toolchain.Legacy) {
+		return ""
+	}
+	newer := "a newer system"
+	switch i.OS {
+	case "windows":
+		newer = "Windows 10 or later"
+	case "darwin":
+		newer = "macOS 13 or later"
+	}
+	return "This is a legacy build made with Go 1.20, which no longer gets security fixes.\n" +
+		"If this computer runs " + newer + ", download the modern build instead."
 }
 
 // String renders a one-line description, for example:
@@ -78,42 +106,4 @@ func (i Info) String() string {
 	}
 	fmt.Fprintf(&b, " %s %s/%s %s", i.GoVersion, i.OS, i.Arch, i.Flavor())
 	return b.String()
-}
-
-// parseGoVersion turns "go1.20.14", "go1.24rc1" or "go1.24.7 X:boringcrypto"
-// into major and minor numbers.
-func parseGoVersion(v string) (major, minor int, ok bool) {
-	v = strings.TrimPrefix(v, "go")
-	if i := strings.IndexAny(v, " -+"); i >= 0 {
-		v = v[:i]
-	}
-	parts := strings.SplitN(v, ".", 3)
-	if len(parts) < 2 {
-		return 0, 0, false
-	}
-	major, ok = leadingInt(parts[0])
-	if !ok {
-		return 0, 0, false
-	}
-	minor, ok = leadingInt(parts[1])
-	if !ok {
-		return 0, 0, false
-	}
-	return major, minor, true
-}
-
-// leadingInt parses the digits at the start of s ("24rc1" -> 24).
-func leadingInt(s string) (int, bool) {
-	n, digits := 0, 0
-	for _, r := range s {
-		if r < '0' || r > '9' {
-			break
-		}
-		n = n*10 + int(r-'0')
-		digits++
-		if digits > 6 {
-			return 0, false
-		}
-	}
-	return n, digits > 0
 }

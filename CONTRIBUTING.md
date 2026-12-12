@@ -24,12 +24,14 @@ a 2012 laptop?*
 ## Setting up
 
 1. Install current Go from <https://go.dev/dl/>.
-2. Install Go 1.20 next to it:
+2. Install the pinned toolchains next to it (Go 1.20 for legacy builds and
+   the pinned modern Go; versions are in `toolchains.env`):
 
    ```sh
-   go install golang.org/dl/go1.20.14@latest
-   go1.20.14 download
+   make toolchains     # runs scripts/setup-go.sh legacy and modern
    ```
+
+   See [docs/BUILDING.md](docs/BUILDING.md) for why there are two.
 
 3. Clone and check everything:
 

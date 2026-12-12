@@ -5,7 +5,7 @@
 claude.ai — Windows 7 SP1, macOS 10.13 High Sierra, 32-bit Linux netbooks —
 using your own Anthropic API key.
 
-> **Status: early development (Day 1 of a 60-day build).** Nothing is ready
+> **Status: early development (Day 2 of a 60-day build).** Nothing is ready
 > for everyday use yet. The first alpha (`v0.1.0-alpha`) is planned for
 > Dec 17, 2026 and v1.0 for Feb 8, 2027. Follow along in
 > [PROGRESS.md](PROGRESS.md); the full roadmap is in [PLAN.md](PLAN.md).
@@ -29,15 +29,20 @@ streaming, history — so the old machine only has to show text.
 
 | Your computer | Build |
 | --- | --- |
-| Windows 10/11, macOS 10.15+, any Linux | modern (current Go) |
-| Windows 7 SP1 / 8 / 8.1, macOS 10.13–10.14 | legacy (Go 1.20) |
+| Windows 10/11, macOS 13 Ventura or later, any Linux | modern (current Go) |
+| Windows 7 SP1 / 8 / 8.1, macOS 10.13 High Sierra to 12 Monterey | legacy (Go 1.20) |
 
 Go 1.21 and later [dropped Windows 7/8 and macOS 10.13/10.14](https://go.dev/doc/go1.21#ports),
-so legacy builds are made with Go 1.20.
+and current Go needs macOS 13, so legacy builds are made with Go 1.20. Go 1.20
+no longer gets security fixes, so use the modern build if your system allows.
+Details, including every download file name, are in
+[docs/BUILDING.md](docs/BUILDING.md).
 
 ## Building from source
 
-You need Go 1.20 or newer.
+You need Go 1.20 or newer. Release builds use two pinned toolchains (see
+[toolchains.env](toolchains.env) and [docs/BUILDING.md](docs/BUILDING.md));
+`make toolchains` installs them.
 
 ```sh
 git clone https://github.com/jaysmith202087/featherlight
@@ -47,7 +52,7 @@ make build          # -> bin/featherlight
 ```
 
 Other tasks: `make test`, `make vet`, `make cross` (all modern targets),
-`make cross-legacy GO_LEGACY=go1.20.14` (Windows 7 / macOS 10.13 builds), and
+`make cross-legacy` (Windows 7 / old macOS builds, needs `go1.20.14`), and
 `make gate` (everything that must pass before a merge). Run `make help` for
 the full list.
 

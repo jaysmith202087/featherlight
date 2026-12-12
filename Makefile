@@ -1,12 +1,15 @@
 # Featherlight build tasks. Run `make help` for the list.
 #
-# Two toolchains:
-#   GO        modern Go (current release) for Windows 10+, macOS 10.15+, Linux
-#   GO_LEGACY Go 1.20, the last release that runs on Windows 7/8 and macOS 10.13–10.14
-# Point GO_LEGACY at your Go 1.20 binary, e.g. `make GO_LEGACY=go1.20.14 cross-legacy`.
+# Two toolchains, pinned in toolchains.env (see docs/BUILDING.md):
+#   GO        modern Go for Windows 10+, macOS 13+ and Linux
+#   GO_LEGACY Go 1.20, the last release that runs on Windows 7/8.1 and
+#             macOS 10.13-10.14; also used for macOS 10.15-12
+# `sh scripts/setup-go.sh legacy` installs go$(GO_LEGACY_VERSION) on PATH.
+
+include toolchains.env
 
 GO        ?= go
-GO_LEGACY ?= go1.20.14
+GO_LEGACY ?= go$(GO_LEGACY_VERSION)
 
 PKG      := github.com/jaysmith202087/featherlight
 VERSION  ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
@@ -20,15 +23,22 @@ LDFLAGS  := -s -w \
 BIN  := bin
 DIST := dist
 
-# os/arch pairs built with the modern toolchain.
+# os/arch pairs built with the modern toolchain. Keep in step with
+# internal/toolchain.Targets (a unit test checks).
 MODERN_TARGETS := windows/386 windows/amd64 darwin/amd64 darwin/arm64 \
 	linux/386 linux/amd64 linux/arm linux/arm64
 # os/arch pairs built with Go 1.20 for old Windows and old macOS.
-LEGACY_TARGETS := windows/386 windows/amd64 darwin/amd64
+LEGACY_TARGETS := windows/386 windows/amd64 darwin/amd64 darwin/arm64
+
+# Per-architecture settings for the widest hardware reach: 32-bit x86 without
+# SSE2 (Pentium III, Athlon XP) and ARMv6 (Raspberry Pi Zero/1).
+ARCH_ENV = case $$arch in (386) echo GO386=softfloat;; (arm) echo GOARM=6;; esac
 
 export CGO_ENABLED := 0
+# Never let a newer go command silently download a different toolchain.
+export GOTOOLCHAIN := local
 
-.PHONY: help build test test-legacy vet fmt fmt-check cross cross-legacy gate clean
+.PHONY: help build test test-legacy vet fmt fmt-check cross cross-legacy gate toolchains clean
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | \
@@ -57,7 +67,7 @@ cross: ## Cross-compile every modern target into dist/
 		os=$${t%/*}; arch=$${t#*/}; ext=""; [ $$os = windows ] && ext=.exe; \
 		out=$(DIST)/featherlight-$$os-$$arch$$ext; \
 		echo "build $$out"; \
-		GOOS=$$os GOARCH=$$arch $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o $$out ./cmd/featherlight || exit 1; \
+		env $$($(ARCH_ENV)) GOOS=$$os GOARCH=$$arch $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o $$out ./cmd/featherlight || exit 1; \
 	done
 
 cross-legacy: ## Cross-compile legacy targets (Go 1.20) into dist/
@@ -65,8 +75,12 @@ cross-legacy: ## Cross-compile legacy targets (Go 1.20) into dist/
 		os=$${t%/*}; arch=$${t#*/}; ext=""; [ $$os = windows ] && ext=.exe; \
 		out=$(DIST)/featherlight-$$os-$$arch-legacy$$ext; \
 		echo "build $$out"; \
-		GOOS=$$os GOARCH=$$arch $(GO_LEGACY) build -trimpath -ldflags "$(LDFLAGS)" -o $$out ./cmd/featherlight || exit 1; \
+		env $$($(ARCH_ENV)) GOOS=$$os GOARCH=$$arch $(GO_LEGACY) build -trimpath -ldflags "$(LDFLAGS)" -o $$out ./cmd/featherlight || exit 1; \
 	done
+
+toolchains: ## Install the pinned legacy and modern Go toolchains
+	sh scripts/setup-go.sh legacy
+	sh scripts/setup-go.sh modern
 
 gate: ## Full quality gate: fmt, vet, tests on both toolchains, all cross-builds
 	GO=$(GO) GO_LEGACY=$(GO_LEGACY) sh scripts/gate.sh
