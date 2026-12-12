@@ -6,39 +6,15 @@ import (
 	"testing"
 )
 
-func TestParseGoVersion(t *testing.T) {
-	cases := []struct {
-		in           string
-		major, minor int
-		ok           bool
-	}{
-		{"go1.20.14", 1, 20, true},
-		{"go1.20", 1, 20, true},
-		{"go1.24.7", 1, 24, true},
-		{"go1.24rc1", 1, 24, true},
-		{"go1.25.0 X:boringcrypto", 1, 25, true},
-		{"go1.19.13", 1, 19, true},
-		{"devel go1.26-abc", 0, 0, false},
-		{"", 0, 0, false},
-		{"go", 0, 0, false},
-		{"gox.y", 0, 0, false},
-	}
-	for _, c := range cases {
-		major, minor, ok := parseGoVersion(c.in)
-		if ok != c.ok || major != c.major || minor != c.minor {
-			t.Errorf("parseGoVersion(%q) = %d, %d, %v; want %d, %d, %v",
-				c.in, major, minor, ok, c.major, c.minor, c.ok)
-		}
-	}
-}
-
 func TestFlavor(t *testing.T) {
 	cases := map[string]string{
-		"go1.20.14": "legacy",
-		"go1.19":    "legacy",
-		"go1.21.0":  "modern",
-		"go1.24.7":  "modern",
-		"weird":     "unknown",
+		"go1.20.14":        "legacy",
+		"go1.19":           "legacy",
+		"go1.21.0":         "modern",
+		"go1.24.7":         "modern",
+		"go1.20rc1":        "legacy",
+		"weird":            "unknown",
+		"devel go1.28-abc": "unknown",
 	}
 	for in, want := range cases {
 		if got := (Info{GoVersion: in}).Flavor(); got != want {
@@ -84,5 +60,39 @@ func TestGetUsesRuntime(t *testing.T) {
 	}
 	if !strings.HasPrefix(i.String(), "featherlight ") {
 		t.Fatalf("String() = %q", i.String())
+	}
+}
+
+func TestSystems(t *testing.T) {
+	cases := []struct {
+		goVer, os, arch, want string
+	}{
+		{"go1.20.14", "windows", "386", "Windows 7 SP1, 8 and 8.1, 32-bit"},
+		{"go1.27.5", "windows", "amd64", "Windows 10 and 11, 64-bit"},
+		{"go1.20.14", "darwin", "amd64", "macOS 10.13 High Sierra to 12 Monterey, Intel"},
+		{"go1.27.5", "darwin", "arm64", "macOS 13 Ventura and later, Apple Silicon"},
+		{"go1.20.14", "linux", "amd64", ""}, // no legacy Linux build
+		{"go1.27.5", "freebsd", "amd64", ""},
+		{"devel", "linux", "amd64", ""},
+	}
+	for _, c := range cases {
+		i := Info{GoVersion: c.goVer, OS: c.os, Arch: c.arch}
+		if got := i.Systems(); got != c.want {
+			t.Errorf("Systems(%s %s/%s) = %q; want %q", c.goVer, c.os, c.arch, got, c.want)
+		}
+	}
+}
+
+func TestNotice(t *testing.T) {
+	if n := (Info{GoVersion: "go1.27.5", OS: "windows", Arch: "386"}).Notice(); n != "" {
+		t.Errorf("modern build has notice %q", n)
+	}
+	win := (Info{GoVersion: "go1.20.14", OS: "windows", Arch: "386"}).Notice()
+	if !strings.Contains(win, "security fixes") || !strings.Contains(win, "Windows 10") {
+		t.Errorf("windows legacy notice = %q", win)
+	}
+	mac := (Info{GoVersion: "go1.20.14", OS: "darwin", Arch: "amd64"}).Notice()
+	if !strings.Contains(mac, "macOS 13") {
+		t.Errorf("mac legacy notice = %q", mac)
 	}
 }

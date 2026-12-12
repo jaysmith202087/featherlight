@@ -1,29 +1,92 @@
 name: CI
 
+# Two pinned toolchains (see toolchains.env and docs/BUILDING.md):
+#   modern  current Go, for Windows 10+, macOS 13+ and Linux
+#   legacy  Go 1.20, for Windows 7/8.1 and macOS 10.13-12
+# Both must pass before a change can merge. A third, non-blocking job tries
+# the newest stable Go so a coming bump of the modern pin shows up early.
+
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
 
 permissions:
   contents: read
 
 jobs:
-  test:
-    name: vet and test (Go stable)
+  pins:
+    name: read toolchains.env
+    runs-on: ubuntu-latest
+    outputs:
+      legacy: ${{ steps.pins.outputs.legacy }}
+      modern: ${{ steps.pins.outputs.modern }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: pins
+        run: |
+          legacy=$(sed -n 's/^GO_LEGACY_VERSION=//p' toolchains.env | tr -d '[:space:]')
+          modern=$(sed -n 's/^GO_MODERN_VERSION=//p' toolchains.env | tr -d '[:space:]')
+          test -n "$legacy" && test -n "$modern"
+          echo "legacy=$legacy" >> "$GITHUB_OUTPUT"
+          echo "modern=$modern" >> "$GITHUB_OUTPUT"
+          echo "legacy Go $legacy, modern Go $modern"
+
+  modern:
+    name: modern (Go ${{ needs.pins.outputs.modern }})
+    needs: pins
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version: stable
-      - name: gofmt
-        run: |
-          out=$(gofmt -l .)
-          if [ -n "$out" ]; then echo "needs gofmt:"; echo "$out"; exit 1; fi
-      - name: go vet
-        run: go vet ./...
-      - name: go test
+          go-version: ${{ needs.pins.outputs.modern }}
+          cache: false
+      - name: race tests
         run: go test -race -count=1 ./...
-      - name: build
-        run: go build ./cmd/featherlight
+      - name: gate (fmt, vet, tests, cross-builds)
+        run: SKIP_LEGACY=1 STRICT_TOOLCHAINS=1 sh scripts/gate.sh
+      - name: release binaries
+        run: make cross
+      - uses: actions/upload-artifact@v4
+        with:
+          name: featherlight-modern
+          path: dist/
+          retention-days: 14
+
+  legacy:
+    name: legacy (Go ${{ needs.pins.outputs.legacy }})
+    needs: pins
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ needs.pins.outputs.legacy }}
+          cache: false
+      - name: gate (fmt, vet, tests, cross-builds)
+        run: SKIP_MODERN=1 STRICT_TOOLCHAINS=1 GO_LEGACY=go sh scripts/gate.sh
+      - name: release binaries
+        run: make GO_LEGACY=go cross-legacy
+      - uses: actions/upload-artifact@v4
+        with:
+          name: featherlight-legacy
+          path: dist/
+          retention-days: 14
+
+  stable-canary:
+    name: canary (newest stable Go, non-blocking)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+      - name: vet and test
+        run: |
+          go version
+          go vet ./...
+          go test -count=1 ./...

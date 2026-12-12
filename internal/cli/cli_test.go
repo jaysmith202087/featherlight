@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"strings"
 	"testing"
+
+	"github.com/jaysmith202087/featherlight/internal/version"
 )
 
 func run(args ...string) (code int, stdout, stderr string) {
@@ -52,6 +54,28 @@ func TestVersion(t *testing.T) {
 		if !strings.HasPrefix(out, "featherlight ") || !strings.HasSuffix(out, "\n") {
 			t.Fatalf("%s: output %q", a, out)
 		}
+	}
+}
+
+func TestPrintVersionLegacy(t *testing.T) {
+	var b strings.Builder
+	printVersion(&b, version.Info{Version: "v0.1.0", GoVersion: "go1.20.14", OS: "windows", Arch: "386"})
+	want := "featherlight v0.1.0 go1.20.14 windows/386 legacy\n" +
+		"Built for: Windows 7 SP1, 8 and 8.1, 32-bit\n\n" +
+		"This is a legacy build made with Go 1.20, which no longer gets security fixes.\n" +
+		"If this computer runs Windows 10 or later, download the modern build instead.\n"
+	if b.String() != want {
+		t.Errorf("got\n%s\nwant\n%s", b.String(), want)
+	}
+}
+
+func TestPrintVersionModern(t *testing.T) {
+	var b strings.Builder
+	printVersion(&b, version.Info{Version: "dev", GoVersion: "go1.27.5", OS: "linux", Arch: "arm"})
+	want := "featherlight dev go1.27.5 linux/arm modern\n" +
+		"Built for: Linux on 32-bit ARM, such as Raspberry Pi\n"
+	if b.String() != want {
+		t.Errorf("got %q want %q", b.String(), want)
 	}
 }
 
