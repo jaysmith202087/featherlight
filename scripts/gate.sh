@@ -56,6 +56,9 @@ cross() { # cross <go> <suffix> <targets>
 	for t in $3; do
 		os=${t%/*}; arch=${t#*/}
 		step "build $os/$arch ($2)"
+		# Every package, not just the binary, so code not wired in yet
+		# (such as a new internal package) still has to compile everywhere.
+		env $(arch_env "$arch") GOOS="$os" GOARCH="$arch" $1 build ./...
 		env $(arch_env "$arch") GOOS="$os" GOARCH="$arch" $1 build -trimpath -o "$OUT/fl-$os-$arch-$2" ./cmd/featherlight
 	done
 }
