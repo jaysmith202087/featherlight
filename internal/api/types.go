@@ -1,0 +1,110 @@
+package api
+
+import "strings"
+
+// Roles used in Message.Role.
+const (
+	RoleUser      = "user"
+	RoleAssistant = "assistant"
+)
+
+// Stop reasons reported in MessageResponse.StopReason.
+const (
+	StopEndTurn      = "end_turn"
+	StopMaxTokens    = "max_tokens"
+	StopSequence     = "stop_sequence"
+	StopToolUse      = "tool_use"
+	StopPauseTurn    = "pause_turn"
+	StopRefusal      = "refusal"
+	StopContextLimit = "model_context_window_exceeded"
+)
+
+// ContentBlock is one piece of a message. Featherlight only sends and shows
+// text blocks; other block types in a reply (for example "thinking") are kept
+// so callers can ignore them without the decoder failing.
+type ContentBlock struct {
+	Type string `json:"type"`
+	Text string `json:"text,omitempty"`
+}
+
+// TextBlock returns a text content block.
+func TextBlock(s string) ContentBlock { return ContentBlock{Type: "text", Text: s} }
+
+// Message is one turn of a conversation.
+type Message struct {
+	Role    string         `json:"role"`
+	Content []ContentBlock `json:"content"`
+}
+
+// UserText returns a user message holding the text s.
+func UserText(s string) Message {
+	return Message{Role: RoleUser, Content: []ContentBlock{TextBlock(s)}}
+}
+
+// AssistantText returns an assistant message holding the text s.
+func AssistantText(s string) Message {
+	return Message{Role: RoleAssistant, Content: []ContentBlock{TextBlock(s)}}
+}
+
+// MessageRequest is the body of POST /v1/messages.
+type MessageRequest struct {
+	Model         string    `json:"model"`
+	MaxTokens     int       `json:"max_tokens"`
+	Messages      []Message `json:"messages"`
+	System        string    `json:"system,omitempty"`
+	Temperature   *float64  `json:"temperature,omitempty"`
+	StopSequences []string  `json:"stop_sequences,omitempty"`
+	// Stream is set by the streaming call (Day 4); CreateMessage always
+	// sends false.
+	Stream bool `json:"stream,omitempty"`
+}
+
+// Usage is the token count the API reports for one request.
+type Usage struct {
+	InputTokens              int `json:"input_tokens"`
+	OutputTokens             int `json:"output_tokens"`
+	CacheCreationInputTokens int `json:"cache_creation_input_tokens,omitempty"`
+	CacheReadInputTokens     int `json:"cache_read_input_tokens,omitempty"`
+}
+
+// MessageResponse is a complete (non-streamed) reply.
+type MessageResponse struct {
+	ID           string         `json:"id"`
+	Type         string         `json:"type"`
+	Role         string         `json:"role"`
+	Model        string         `json:"model"`
+	Content      []ContentBlock `json:"content"`
+	StopReason   string         `json:"stop_reason"`
+	StopSequence string         `json:"stop_sequence,omitempty"`
+	Usage        Usage          `json:"usage"`
+
+	// RequestID is the request-id response header, useful in bug reports.
+	RequestID string `json:"-"`
+}
+
+// Text joins the text blocks of the reply.
+func (r *MessageResponse) Text() string {
+	var b strings.Builder
+	for _, c := range r.Content {
+		if c.Type == "text" {
+			b.WriteString(c.Text)
+		}
+	}
+	return b.String()
+}
+
+// StopNote returns a short plain-English note when the reply ended early for
+// a reason the user should know about, or "" when it finished normally.
+func (r *MessageResponse) StopNote() string {
+	switch r.StopReason {
+	case StopMaxTokens:
+		return "The reply was cut off because it reached the length limit (max tokens)."
+	case StopContextLimit:
+		return "The reply was cut off because the conversation is too long for this model. Start a new chat or remove old messages."
+	case StopRefusal:
+		return "Claude declined to answer this request."
+	case StopPauseTurn:
+		return "Claude paused before finishing. Ask it to continue."
+	}
+	return ""
+}

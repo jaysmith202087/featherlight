@@ -25,10 +25,22 @@ All notable changes to Featherlight are listed here. The format follows
 - `internal/toolchain`: the release target matrix and a test that keeps
   go.mod, the Makefile, the gate and CI in step with it.
 - docs/BUILDING.md.
+- `internal/api`: a Messages API client written with plain `net/http`
+  (no SDK). Sends `x-api-key` and `anthropic-version: 2023-06-01`, checks
+  requests before sending, caps reply size at 8 MB, and never puts the API
+  key in errors or printed values.
+- Plain-English error messages (`api.Explain`) for every API error type
+  (bad key, no credit, rate limit with the wait time, overload, unknown
+  model, too large, server errors) and for network trouble common on old
+  laptops: untrusted or expired certificates (wrong clock), DNS failure,
+  timeouts, refused or dropped connections — including the Windows wording.
+- `api.IsRetryable` marks which errors are worth retrying (used on Day 15).
 
 ### Changed
 
 - Legacy macOS builds now cover macOS 10.13–12, because Go 1.27 needs
   macOS 13.
+- The quality gate now compiles every package for every target, not just
+  the binary.
 - 32-bit x86 builds use `GO386=softfloat` (CPUs without SSE2) and 32-bit ARM
   builds use `GOARM=6` (Raspberry Pi Zero/1).

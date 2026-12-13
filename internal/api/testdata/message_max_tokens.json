@@ -1,0 +1,14 @@
+{
+  "id": "msg_01FixtureMaxTok00000000",
+  "type": "message",
+  "role": "assistant",
+  "model": "claude-haiku-4-5-20251001",
+  "content": [
+    {"type": "thinking", "thinking": "", "signature": "fixture"},
+    {"type": "text", "text": "Here is the first part"},
+    {"type": "text", "text": " of a long answer"}
+  ],
+  "stop_reason": "max_tokens",
+  "stop_sequence": null,
+  "usage": {"input_tokens": 20, "output_tokens": 10, "server_tool_use": {"web_search_requests": 0}}
+}
