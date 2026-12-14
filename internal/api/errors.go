@@ -27,11 +27,18 @@ type APIError struct {
 	RequestID string
 	// RetryAfter is the wait the API asked for, or 0 if it didn't say.
 	RetryAfter time.Duration
+	// InStream is true for an error event sent part-way through a streamed
+	// reply. StatusCode is then 0: the HTTP status was already 200.
+	InStream bool
 }
 
 func (e *APIError) Error() string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "API error %d", e.StatusCode)
+	if e.InStream {
+		b.WriteString("API error during the reply")
+	} else {
+		fmt.Fprintf(&b, "API error %d", e.StatusCode)
+	}
 	if e.Type != "" {
 		fmt.Fprintf(&b, " (%s)", e.Type)
 	}
@@ -241,11 +248,19 @@ func explainAPI(e *APIError) string {
 		if e.Message != "" {
 			msg += " It said: " + e.Message
 		}
+	case e.InStream:
+		msg = "The API reported an unexpected error."
+		if e.Message != "" {
+			msg += " It said: " + e.Message
+		}
 	default:
 		msg = fmt.Sprintf("The API returned an unexpected error (HTTP %d).", e.StatusCode)
 		if e.Message != "" {
 			msg += " It said: " + e.Message
 		}
+	}
+	if e.InStream {
+		msg = "The reply stopped part-way. " + msg
 	}
 	if e.RequestID != "" {
 		msg += "\n  Request ID (for support): " + e.RequestID

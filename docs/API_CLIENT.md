@@ -25,8 +25,65 @@ if note := resp.StopNote(); note != "" {
 }
 ```
 
-Streaming (`stream: true`) arrives on Day 4 and reuses the same request,
-headers and error handling.
+## Streaming
+
+Streamed replies show text as Claude writes it, which matters on slow links:
+the first words arrive in a second or two instead of after the whole reply.
+
+```go
+reply, err := c.StreamMessage(ctx, req, func(text string) {
+	fmt.Print(text) // print each piece as it arrives
+})
+if err != nil {
+	// reply still holds whatever arrived before the error
+	fmt.Fprintln(os.Stderr, api.Explain(err))
+}
+```
+
+For more control (thinking text, block boundaries, the stop reason as it
+arrives), read the stream yourself:
+
+```go
+s, err := c.CreateMessageStream(ctx, req) // errors before the reply starts
+if err != nil { ... }
+defer s.Close()
+for s.Next() {
+	ev := s.Event() // ev.Type, ev.Text, ev.Thinking, ev.StopReason, ev.Index
+	fmt.Print(ev.Text)
+}
+err = s.Err()          // nil when the reply finished normally
+reply := s.Message()   // the reply so far; complete when err == nil
+```
+
+How it behaves:
+
+- **Same errors as CreateMessage before the reply starts** (bad key, rate
+  limit, no network). A `200` that isn't `text/event-stream` (a captive Wi-Fi
+  page, a proxy) is a `*DecodeError`.
+- **Errors part-way through** come from `Err()`. An `error` event from the API
+  (for example `overloaded_error`) is an `*APIError` with `InStream: true` and
+  `StatusCode: 0`; `Explain` starts with "The reply stopped part-way." A
+  connection that closes before `message_stop` is a `*NetworkError` wrapping
+  `io.ErrUnexpectedEOF`. Both are `IsRetryable`.
+- **The partial reply is kept.** `Message()` always returns what has arrived
+  (a copy), so the chat can show or save a cut-off answer.
+- **No total timeout; an idle timeout instead.** A long reply on a slow link
+  can take minutes, so the HTTP client's `Timeout` is ignored for streams.
+  If nothing at all arrives for `Client.StreamIdleTimeout` (default 90 s), the
+  stream fails with a timeout. The API sends `ping` events while Claude is
+  thinking, which keeps a healthy stream alive.
+- **Ctrl-C:** cancel the context. `Err()` is `context.Canceled`, `Explain`
+  says "Stopped.", and it is never retryable.
+- **Thinking** (`thinking_delta`) goes to `ContentBlock.Thinking`, never into
+  `Text()`. Pings, signature, tool and citation deltas, and event types added
+  to the API later are skipped without error.
+
+The server-sent-events parser (`sse.go`) follows the HTML standard: lines end
+in LF, CRLF or a lone CR; `:` lines are comments; several `data:` lines join
+with newlines; one space after the colon is dropped; a leading byte-order mark
+is ignored; an event not ended by a blank line is dropped. A single line over
+1 MB or an event over 4 MB is refused, so a broken server can't exhaust memory
+on a 1 GB laptop.
 
 ## Errors
 
@@ -63,4 +120,7 @@ with backoff on top of it.
 `go test ./internal/api` serves the replies in `internal/api/testdata/` from a
 local `httptest` server, covering success, every documented error type, an
 HTML proxy page, oversized replies, refused connections, timeouts,
-cancellation and an untrusted TLS certificate. No test touches the network.
+cancellation and an untrusted TLS certificate. Streaming tests serve the
+recorded streams in `testdata/*.sse` whole, one byte at a time and with CRLF
+or CR line endings, and cover error events, dropped and silent connections,
+cancellation and malformed events. No test touches the network.

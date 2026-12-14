@@ -9,3 +9,18 @@ https://docs.anthropic.com/en/api/errors. Tests serve them from a local
 Replace or add fixtures with replies captured from the live API when a
 release check runs with a real key (see docs/TESTING.md once it exists).
 Strip request IDs and never commit a key.
+
+## Streams (`*.sse`)
+
+Streamed replies (`"stream": true`) in the `text/event-stream` format, following
+https://docs.anthropic.com/en/docs/build-with-claude/streaming. Tests serve them
+whole, one byte at a time, and with CRLF or CR line endings.
+
+| File | What it covers |
+|---|---|
+| `stream_ok.sse` | A normal reply with a ping, multi-byte UTF-8 and emoji, a newline inside a delta, and usage in `message_delta`. |
+| `stream_thinking.sse` | A thinking block (with a signature delta) before the text, an unknown future event type, and cache usage. |
+| `stream_max_tokens.sse` | A reply cut off at the length limit. |
+| `stream_error_overloaded.sse` | An `error` event part-way through. |
+| `stream_cut.sse` | A connection that drops mid-event, with no `message_stop`. |
+| `stream_bad_json.sse` | An event whose data isn't JSON. |
