@@ -43,6 +43,9 @@ type Client struct {
 	HTTPClient *http.Client
 	// UserAgent is sent as the User-Agent header, e.g. "featherlight/v0.1.0".
 	UserAgent string
+	// StreamIdleTimeout ends a streamed reply that sends nothing for this
+	// long. Defaults to DefaultStreamIdleTimeout.
+	StreamIdleTimeout time.Duration
 }
 
 // New returns a client for the given API key with default settings.
@@ -132,6 +135,12 @@ func (c *Client) CreateMessage(ctx context.Context, req MessageRequest) (*Messag
 // is 2xx. Any other status is turned into an *APIError. The caller closes the
 // returned body.
 func (c *Client) post(ctx context.Context, path string, body MessageRequest) (*http.Response, error) {
+	return c.postWith(ctx, c.httpClient(), path, body)
+}
+
+// postWith is post with an explicit HTTP client (streams use one without a
+// total timeout).
+func (c *Client) postWith(ctx context.Context, hc *http.Client, path string, body MessageRequest) (*http.Response, error) {
 	if strings.TrimSpace(c.APIKey) == "" {
 		return nil, ErrNoAPIKey
 	}
@@ -148,10 +157,10 @@ func (c *Client) post(ctx context.Context, path string, body MessageRequest) (*h
 	}
 	c.setHeaders(httpReq)
 	if body.Stream {
-		httpReq.Header.Set("Accept", "text/event-stream")
+		httpReq.Header.Set("accept", "text/event-stream")
 	}
 
-	resp, err := c.httpClient().Do(httpReq)
+	resp, err := hc.Do(httpReq)
 	if err != nil {
 		return nil, &NetworkError{Op: "connecting to the API", Err: c.scrub(err)}
 	}

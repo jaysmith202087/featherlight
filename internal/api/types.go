@@ -25,6 +25,9 @@ const (
 type ContentBlock struct {
 	Type string `json:"type"`
 	Text string `json:"text,omitempty"`
+	// Thinking holds the text of a "thinking" block (extended thinking).
+	// It is shown separately and never counted as reply text.
+	Thinking string `json:"thinking,omitempty"`
 }
 
 // TextBlock returns a text content block.
@@ -54,8 +57,8 @@ type MessageRequest struct {
 	System        string    `json:"system,omitempty"`
 	Temperature   *float64  `json:"temperature,omitempty"`
 	StopSequences []string  `json:"stop_sequences,omitempty"`
-	// Stream is set by the streaming call (Day 4); CreateMessage always
-	// sends false.
+	// Stream is set by CreateMessageStream and cleared by CreateMessage;
+	// callers don't need to set it.
 	Stream bool `json:"stream,omitempty"`
 }
 

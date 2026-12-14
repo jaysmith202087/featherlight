@@ -35,6 +35,14 @@ All notable changes to Featherlight are listed here. The format follows
   laptops: untrusted or expired certificates (wrong clock), DNS failure,
   timeouts, refused or dropped connections — including the Windows wording.
 - `api.IsRetryable` marks which errors are worth retrying (used on Day 15).
+- Streaming replies: `Client.CreateMessageStream` (a `Next`/`Event`/`Err`
+  reader) and `Client.StreamMessage` (callback per piece of text). A
+  server-sent-events parser that follows the HTML standard (LF, CRLF or CR
+  line endings, comments, multi-line data, byte-order mark), with size limits.
+- Streams keep the partial reply when they stop early, report mid-stream
+  `error` events and dropped connections as retryable, and give up after
+  90 seconds of silence (pings keep a slow reply alive) instead of using a
+  total timeout. Thinking blocks are collected separately from reply text.
 
 ### Changed
 
