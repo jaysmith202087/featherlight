@@ -10,7 +10,8 @@ import (
 
 func run(args ...string) (code int, stdout, stderr string) {
 	var out, errb bytes.Buffer
-	code = Run(args, &out, &errb)
+	code = RunEnv(Env{Args: args, Stdin: strings.NewReader(""), Stdout: &out, Stderr: &errb,
+		Getenv: func(string) string { return "" }})
 	return code, out.String(), errb.String()
 }
 
