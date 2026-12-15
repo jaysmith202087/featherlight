@@ -8,6 +8,7 @@ package cli
 import (
 	"fmt"
 	"io"
+	"os"
 	"sort"
 	"strings"
 
@@ -21,11 +22,16 @@ const (
 	ExitUsage = 2 // the command line was wrong
 )
 
-// Env is what a command can touch: its arguments and output streams.
+// Env is what a command can touch: its arguments, input and output streams
+// and environment variables.
 type Env struct {
 	Args   []string
+	Stdin  io.Reader
 	Stdout io.Writer
 	Stderr io.Writer
+	// Getenv reads an environment variable. Tests replace it so they never
+	// see the developer's real settings or API key.
+	Getenv func(string) string
 }
 
 // command is one sub-command, such as "version".
@@ -40,18 +46,32 @@ type command struct {
 // Later roadmap days add chat, ask, setup, models and serve here.
 func commands() []command {
 	return []command{
+		{name: "setup", summary: "Save your Anthropic API key and settings", run: runSetup},
 		{name: "help", aliases: []string{"-h", "--help", "-help"}, summary: "Show this help", run: runHelp},
 		{name: "version", aliases: []string{"-v", "--version", "-version"}, summary: "Print version and build details", run: runVersion},
 	}
 }
 
-// Run executes the command line args (without the program name) and returns
-// a process exit code.
-func Run(args []string, stdout, stderr io.Writer) int {
+// Run executes the command line args (without the program name) with the
+// process's environment variables and returns a process exit code.
+func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	return RunEnv(Env{Args: args, Stdin: stdin, Stdout: stdout, Stderr: stderr, Getenv: os.Getenv})
+}
+
+// RunEnv is Run with every input spelled out; env.Args holds the command line
+// without the program name. A nil Getenv means os.Getenv.
+func RunEnv(env Env) int {
+	if env.Getenv == nil {
+		env.Getenv = os.Getenv
+	}
+	if env.Stdin == nil {
+		env.Stdin = strings.NewReader("")
+	}
+	args, stderr := env.Args, env.Stderr
 	if len(args) == 0 {
 		// Interactive chat will become the default on Day 8. Until then
 		// running with no arguments shows help.
-		return runHelp(Env{Stdout: stdout, Stderr: stderr})
+		return runHelp(env)
 	}
 	name, rest := args[0], args[1:]
 	cmd, ok := lookup(name)
@@ -63,7 +83,8 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "Run 'featherlight help' to see the commands.")
 		return ExitUsage
 	}
-	return cmd.run(Env{Args: rest, Stdout: stdout, Stderr: stderr})
+	env.Args = rest
+	return cmd.run(env)
 }
 
 func lookup(name string) (command, bool) {

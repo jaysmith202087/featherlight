@@ -5,7 +5,7 @@
 claude.ai — Windows 7 SP1, macOS 10.13 High Sierra, 32-bit Linux netbooks —
 using your own Anthropic API key.
 
-> **Status: early development (Day 2 of a 60-day build).** Nothing is ready
+> **Status: early development (Day 5 of a 60-day build).** Nothing is ready
 > for everyday use yet. The first alpha (`v0.1.0-alpha`) is planned for
 > Dec 17, 2026 and v1.0 for Feb 8, 2027. Follow along in
 > [PROGRESS.md](PROGRESS.md); the full roadmap is in [PLAN.md](PLAN.md).
@@ -24,6 +24,15 @@ using your own Anthropic API key.
 
 Featherlight does the heavy lifting — the secure connection to Anthropic,
 streaming, history — so the old machine only has to show text.
+
+## Your API key
+
+Run `featherlight setup` once and paste your Anthropic API key (create one at
+<https://console.anthropic.com/settings/keys>). The key is hidden while you
+paste it and saved in a file only your user account can read; it is never
+printed or logged. `featherlight setup --show` shows where settings live and
+which key is in use (masked). Setting `ANTHROPIC_API_KEY` overrides the saved
+key. Details: [docs/CONFIG.md](docs/CONFIG.md).
 
 ## Builds
 

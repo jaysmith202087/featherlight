@@ -43,6 +43,20 @@ All notable changes to Featherlight are listed here. The format follows
   `error` events and dropped connections as retryable, and give up after
   90 seconds of silence (pings keep a slow reply alive) instead of using a
   total timeout. Thinking blocks are collected separately from reply text.
+- `featherlight setup`: a wizard that asks for the API key with typing
+  hidden (Linux, macOS and the Windows 7+ console, standard library only),
+  checks it looks like a key (and tidies pasted quotes, spaces and
+  `ANTHROPIC_API_KEY=` prefixes), and saves it. `--show` prints the settings
+  folder and the masked key in use, `--key-stdin` saves a piped key for
+  scripts, and `--forget-key` deletes it. A key given on the command line is
+  refused, so it never lands in shell history.
+- `internal/config`: a per-user settings folder (`%AppData%\featherlight`,
+  `~/Library/Application Support/featherlight`, `~/.config/featherlight`, or
+  `FEATHERLIGHT_HOME`), `config.json` for settings, and the key in a separate
+  `api-key` file (mode 0600 in a 0700 folder; loosened permissions are
+  tightened on load). `ANTHROPIC_API_KEY` overrides the saved key. Files are
+  written atomically. The `Key` type prints only a masked form.
+- docs/CONFIG.md.
 
 ### Changed
 
