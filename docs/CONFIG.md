@@ -48,6 +48,8 @@ The folder holds:
   fresh defaults.
 - `api-key` — the key, on one line. Only the first line is used, so a note
   added below it in a text editor is ignored.
+- `models.json` — the saved list of models (see [MODELS.md](MODELS.md)). Safe
+  to delete; it is fetched again when needed.
 
 ## How the key is protected
 

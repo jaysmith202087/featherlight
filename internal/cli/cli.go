@@ -11,7 +11,9 @@ import (
 	"os"
 	"sort"
 	"strings"
+	"time"
 
+	"github.com/jaysmith202087/featherlight/internal/api"
 	"github.com/jaysmith202087/featherlight/internal/version"
 )
 
@@ -32,6 +34,11 @@ type Env struct {
 	// Getenv reads an environment variable. Tests replace it so they never
 	// see the developer's real settings or API key.
 	Getenv func(string) string
+	// NewClient makes the API client for a key. nil means a client for the
+	// real API; tests point it at a local server so they never go online.
+	NewClient func(key string) *api.Client
+	// Now returns the current time; nil means time.Now.
+	Now func() time.Time
 }
 
 // command is one sub-command, such as "version".
@@ -43,10 +50,11 @@ type command struct {
 }
 
 // commands returns every sub-command, in the order help lists them.
-// Later roadmap days add chat, ask, setup, models and serve here.
+// Later roadmap days add chat, ask and serve here.
 func commands() []command {
 	return []command{
 		{name: "setup", summary: "Save your Anthropic API key and settings", run: runSetup},
+		{name: "models", summary: "List the Claude models and choose one", run: runModels},
 		{name: "help", aliases: []string{"-h", "--help", "-help"}, summary: "Show this help", run: runHelp},
 		{name: "version", aliases: []string{"-v", "--version", "-version"}, summary: "Print version and build details", run: runVersion},
 	}

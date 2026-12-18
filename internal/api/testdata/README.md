@@ -24,3 +24,14 @@ whole, one byte at a time, and with CRLF or CR line endings.
 | `stream_error_overloaded.sse` | An `error` event part-way through. |
 | `stream_cut.sse` | A connection that drops mid-event, with no `message_stop`. |
 | `stream_bad_json.sse` | An event whose data isn't JSON. |
+
+## Models list (`models_*.json`)
+
+Replies from `GET /v1/models`
+(https://docs.anthropic.com/en/api/models-list), used by `ListModels` and the
+model picker.
+
+| File | What it covers |
+|---|---|
+| `models_list.json` | One page of five models, including an older model with extra fields the client must ignore. |
+| `models_page1.json`, `models_page2.json` | Two pages joined with `after_id`; one model appears on both pages and must be listed once. |

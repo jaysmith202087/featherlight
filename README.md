@@ -34,6 +34,22 @@ printed or logged. `featherlight setup --show` shows where settings live and
 which key is in use (masked). Setting `ANTHROPIC_API_KEY` overrides the saved
 key. Details: [docs/CONFIG.md](docs/CONFIG.md).
 
+## Choosing a model
+
+Setup checks your key with Anthropic and offers the list of models. Press
+Enter to keep the default: the newest fast, low-cost model (Haiku), which suits
+most questions and is the cheapest to run. Change it any time:
+
+```
+featherlight models              # list models; * marks the one in use
+featherlight models use sonnet   # by number, name or full model ID
+featherlight models pick         # numbered menu
+featherlight models reset        # back to the default
+```
+
+The list is saved and fetched again once a week, so most runs make no extra
+network call. Details: [docs/MODELS.md](docs/MODELS.md).
+
 ## Builds
 
 | Your computer | Build |

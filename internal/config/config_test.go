@@ -231,3 +231,34 @@ func TestPlainOSError(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
+
+func TestStoreReadWriteFile(t *testing.T) {
+	s := &Store{Dir: filepath.Join(t.TempDir(), "fl")}
+	if _, err := s.ReadFile("models.json"); !os.IsNotExist(err) {
+		t.Fatalf("missing file: err = %v", err)
+	}
+	if err := s.WriteFile("models.json", []byte(`{"a":1}`)); err != nil {
+		t.Fatal(err)
+	}
+	b, err := s.ReadFile("models.json")
+	if err != nil || string(b) != `{"a":1}` {
+		t.Fatalf("read %q, %v", b, err)
+	}
+	if runtime.GOOS != "windows" {
+		fi, _ := os.Stat(filepath.Join(s.Dir, "models.json"))
+		if fi.Mode().Perm() != 0o600 {
+			t.Errorf("mode = %v", fi.Mode().Perm())
+		}
+	}
+	for _, bad := range []string{"", ".", "..", "../x", "a/b", `a\b`, KeyFileName} {
+		if err := s.WriteFile(bad, nil); err == nil {
+			t.Errorf("WriteFile(%q) should fail", bad)
+		}
+		if _, err := s.ReadFile(bad); err == nil {
+			t.Errorf("ReadFile(%q) should fail", bad)
+		}
+	}
+	if err := s.WriteFile("big", make([]byte, maxFileSize+1)); err == nil {
+		t.Error("oversized write should fail")
+	}
+}

@@ -57,6 +57,19 @@ All notable changes to Featherlight are listed here. The format follows
   tightened on load). `ANTHROPIC_API_KEY` overrides the saved key. Files are
   written atomically. The `Key` type prints only a masked form.
 - docs/CONFIG.md.
+- `featherlight models`: lists the models your key can use (newest first,
+  with a speed/cost label and the default marked), `models use <choice>`
+  (a list number, a name like "sonnet", or a full ID), `models pick` (a
+  numbered menu) and `models reset`. The default is the newest Haiku: the
+  fastest, lowest-cost model.
+- The model list (`GET /v1/models`, free) is cached in `models.json` for 7
+  days. Offline, Featherlight falls back to the saved list or a short built-in
+  one, and says so. A wrong clock is treated as an out-of-date cache.
+- `featherlight setup` now checks the key with Anthropic before saving it:
+  a rejected key is not saved and the wizard asks again; if Anthropic can't be
+  reached the key is saved unchecked. After a check it offers the model list
+  (Enter keeps the default). `--key-stdin` stays offline for scripts.
+- docs/MODELS.md.
 
 ### Changed
 
