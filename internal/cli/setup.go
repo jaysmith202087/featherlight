@@ -1,15 +1,19 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"runtime"
 	"strings"
 
+	"github.com/jaysmith202087/featherlight/internal/api"
 	"github.com/jaysmith202087/featherlight/internal/config"
+	"github.com/jaysmith202087/featherlight/internal/models"
 )
 
 // keyPage is where people create an API key.
@@ -119,7 +123,11 @@ func setupShow(env Env, store *config.Store) int {
 	}
 	model := cfg.Model
 	if model == "" {
-		model = "Featherlight's default"
+		cat, _ := models.LoadCache(store)
+		if cat == nil {
+			cat = models.BuiltIn()
+		}
+		model = cat.Default() + " (Featherlight's default)"
 	}
 	fmt.Fprintf(w, "Model:           %s\n", model)
 	fmt.Fprintf(w, "Longest reply:   %d tokens\n", cfg.MaxTokens)
@@ -279,14 +287,88 @@ func setupWizard(env Env, store *config.Store) int {
 				continue
 			}
 		}
+		cat, rejected := checkKey(env, store, raw)
+		if rejected {
+			fmt.Fprintln(w)
+			continue
+		}
 		if code := saveKeyAndSettings(env, store, raw); code != ExitOK {
 			return code
 		}
 		fmt.Fprintf(w, "Settings are in %s\n", store.ConfigPath())
 		fmt.Fprintln(w)
+		if cat != nil {
+			setupPickModel(env, p, store, cat)
+			fmt.Fprintln(w)
+		}
 		fmt.Fprintln(w, "You're all set. Run 'featherlight help' to see what you can do.")
 		return ExitOK
 	}
 	fmt.Fprintln(env.Stderr, "No key was saved. Run 'featherlight setup' again when you have your key.")
 	return ExitError
+}
+
+// checkKey tries a key with the free model-list call before it is saved.
+// rejected is true when Anthropic refused the key, so the wizard can ask
+// again. Any other problem (offline, overloaded) is reported, and the key is
+// saved unchecked. On success the model list is cached and returned.
+func checkKey(env Env, store *config.Store, raw string) (cat *models.Catalog, rejected bool) {
+	key, _, err := config.CleanKey(raw)
+	if err != nil {
+		return nil, false
+	}
+	w := env.Stdout
+	fmt.Fprintln(w, "Checking the key with Anthropic...")
+	ctx, cancel := context.WithTimeout(context.Background(), listTimeout)
+	defer cancel()
+	ms, err := env.newClient(key).ListModels(ctx)
+	var ae *api.APIError
+	switch {
+	case err == nil && len(ms) > 0:
+		cat = &models.Catalog{FetchedAt: env.now().UTC(), Models: ms, Source: models.SourceAPI}
+		if serr := models.SaveCache(store, cat); serr != nil {
+			fmt.Fprintln(env.Stderr, "warning: couldn't save the model list:", serr)
+		}
+		fmt.Fprintf(w, "The key works. It can use %d models.\n", len(ms))
+		return cat, false
+	case err == nil:
+		fmt.Fprintln(w, "The key works, but Anthropic listed no models for it. Saving it anyway.")
+		return nil, false
+	case errors.As(err, &ae) && (ae.StatusCode == http.StatusUnauthorized || ae.Type == "authentication_error"):
+		fmt.Fprintln(w, "Anthropic didn't accept this key. Check that you copied all of it, and that it")
+		fmt.Fprintf(w, "hasn't been deleted at %s. It was not saved.\n", keyPage)
+		return nil, true
+	}
+	fmt.Fprintln(w, "Couldn't check the key right now:")
+	fmt.Fprintln(w, "  "+strings.ReplaceAll(api.Explain(err), "\n", "\n  "))
+	fmt.Fprintln(w, "It will be saved anyway. Run 'featherlight models' later to check it.")
+	return nil, false
+}
+
+// setupPickModel offers the model list right after a key is checked.
+// Pressing Enter (or ending input) keeps the current choice.
+func setupPickModel(env Env, p *prompter, store *config.Store, cat *models.Catalog) {
+	cfg, err := store.Load()
+	if err != nil {
+		return
+	}
+	w := env.Stdout
+	fmt.Fprintln(w)
+	if cfg.Model == "" {
+		fmt.Fprintf(w, "Which model should Featherlight use? The default, %s, is the fastest\n", cat.Default())
+		fmt.Fprintln(w, "and costs the least; you can change it any time with 'featherlight models'.")
+	} else {
+		fmt.Fprintln(w, "Which model should Featherlight use? You can change it any time with 'featherlight models'.")
+	}
+	fmt.Fprintln(w)
+	m, ok, err := pickModel(env, p, cat, cfg.Model)
+	switch {
+	case err != nil:
+		fmt.Fprintln(w)
+		fmt.Fprintf(w, "Kept %s.\n", models.Resolve(cfg.Model, cat))
+	case !ok:
+		fmt.Fprintf(w, "Kept %s.\n", models.Resolve(cfg.Model, cat))
+	default:
+		saveModel(env, store, cfg, m.ID, m.Name())
+	}
 }

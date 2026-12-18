@@ -7,8 +7,10 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jaysmith202087/featherlight/internal/config"
+	"github.com/jaysmith202087/featherlight/internal/models"
 )
 
 const (
@@ -19,11 +21,12 @@ const (
 type setupEnv struct {
 	dir string
 	env map[string]string
+	api *fakeAPI
 }
 
 func newSetupEnv(t *testing.T) *setupEnv {
 	dir := filepath.Join(t.TempDir(), "home")
-	return &setupEnv{dir: dir, env: map[string]string{config.EnvHome: dir}}
+	return &setupEnv{dir: dir, env: map[string]string{config.EnvHome: dir}, api: newFakeAPI(t)}
 }
 
 func (s *setupEnv) run(stdin string, args ...string) (code int, stdout, stderr string) {
@@ -32,7 +35,9 @@ func (s *setupEnv) run(stdin string, args ...string) (code int, stdout, stderr s
 		Args:   append([]string{"setup"}, args...),
 		Stdin:  strings.NewReader(stdin),
 		Stdout: &out, Stderr: &errb,
-		Getenv: func(k string) string { return s.env[k] },
+		Getenv:    func(k string) string { return s.env[k] },
+		NewClient: s.api.client,
+		Now:       func() time.Time { return testNow },
 	})
 	return code, out.String(), errb.String()
 }
@@ -317,5 +322,103 @@ func TestSetupNoSettingsFolder(t *testing.T) {
 		if code != ExitError || !strings.Contains(errb.String(), config.EnvHome) {
 			t.Errorf("exit %d, %q", code, errb.String())
 		}
+	}
+}
+
+func TestSetupWizardChecksKeyAndPicksModel(t *testing.T) {
+	s := newSetupEnv(t)
+	code, out, errOut := s.run(key1 + "\nsonnet\n")
+	if code != ExitOK {
+		t.Fatalf("exit %d\n%s\n%s", code, out, errOut)
+	}
+	noLeak(t, out, errOut)
+	for _, want := range []string{"The key works. It can use 5 models.", "The default, claude-haiku-4-5-20251001", "Now using Claude Sonnet 4.5", "all set"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q:\n%s", want, out)
+		}
+	}
+	if got := s.chosenModel(t); got != "claude-sonnet-4-5-20250929" {
+		t.Errorf("model = %q", got)
+	}
+	if s.api.keys[0] != key1 {
+		t.Error("the key checked was not the one typed")
+	}
+	// The list was cached, so 'models' needs no network call now.
+	s.models("")
+	if s.api.callCount() != 1 {
+		t.Errorf("calls = %d", s.api.callCount())
+	}
+}
+
+func TestSetupWizardEnterKeepsDefaultModel(t *testing.T) {
+	s := newSetupEnv(t)
+	code, out, _ := s.run(key1 + "\n\n")
+	if code != ExitOK || s.chosenModel(t) != "" || !strings.Contains(out, "Kept claude-haiku-4-5-20251001") {
+		t.Errorf("exit %d, model %q\n%s", code, s.chosenModel(t), out)
+	}
+}
+
+func TestSetupWizardRejectedKeyIsNotSaved(t *testing.T) {
+	s := newSetupEnv(t)
+	bad := "sk-ant-api03-REJECTREJECTREJECTREJECTREJECT-0000"
+	code, out, errOut := s.run(bad + "\n" + key1 + "\n\n")
+	if code != ExitOK {
+		t.Fatalf("exit %d\n%s\n%s", code, out, errOut)
+	}
+	if !strings.Contains(out, "didn't accept this key") || !strings.Contains(out, "not saved") {
+		t.Errorf("rejection not explained:\n%s", out)
+	}
+	if strings.Contains(out+errOut, "REJECTREJECT") {
+		t.Error("rejected key echoed")
+	}
+	if got := s.savedKey(t); got != key1 {
+		t.Errorf("saved %q", got)
+	}
+	// Three rejected keys: nothing saved.
+	s2 := newSetupEnv(t)
+	code, _, _ = s2.run(strings.Repeat(bad+"\n", 3))
+	if code != ExitError || s2.savedKey(t) != "" {
+		t.Errorf("three rejections: exit %d, saved %q", code, s2.savedKey(t))
+	}
+}
+
+func TestSetupWizardOfflineStillSaves(t *testing.T) {
+	s := newSetupEnv(t)
+	s.api.down = true
+	code, out, errOut := s.run(key1 + "\n")
+	if code != ExitOK || s.savedKey(t) != key1 {
+		t.Fatalf("exit %d\n%s\n%s", code, out, errOut)
+	}
+	if !strings.Contains(out, "Couldn't check the key") || !strings.Contains(out, "saved anyway") {
+		t.Errorf("out:\n%s", out)
+	}
+	if strings.Contains(out, "Pick a number") {
+		t.Error("no model list offline, so no picker")
+	}
+	noLeak(t, out, errOut)
+}
+
+func TestSetupWizardOverloadedStillSaves(t *testing.T) {
+	s := newSetupEnv(t)
+	s.api.status = 529
+	code, out, _ := s.run(key1 + "\n")
+	if code != ExitOK || s.savedKey(t) != key1 || !strings.Contains(out, "busy") {
+		t.Errorf("exit %d\n%s", code, out)
+	}
+}
+
+func TestSetupKeyStdinMakesNoNetworkCall(t *testing.T) {
+	s := newSetupEnv(t)
+	s.withKey(t, key1)
+	if s.api.callCount() != 0 {
+		t.Error("--key-stdin is for scripts and must work offline without a check")
+	}
+}
+
+func TestSetupShowNamesDefaultModel(t *testing.T) {
+	s := newSetupEnv(t)
+	_, out, _ := s.run("", "--show")
+	if !strings.Contains(out, "Model:           "+models.FallbackDefault+" (Featherlight's default)") {
+		t.Errorf("out:\n%s", out)
 	}
 }

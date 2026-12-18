@@ -292,3 +292,44 @@ func plainOSError(err error) string {
 	}
 	return err.Error()
 }
+
+// ReadFile reads a small data file (such as the model cache) from the
+// settings folder. name must be a plain file name.
+func (s *Store) ReadFile(name string) ([]byte, error) {
+	if err := checkName(name); err != nil {
+		return nil, err
+	}
+	return readSmall(filepath.Join(s.Dir, name))
+}
+
+// WriteFile saves a small data file in the settings folder, creating the
+// folder if needed. The file is written atomically and readable only by the
+// user.
+func (s *Store) WriteFile(name string, data []byte) error {
+	if err := checkName(name); err != nil {
+		return err
+	}
+	if len(data) > maxFileSize {
+		return fmt.Errorf("%s: too large to save (%d KB limit)", name, maxFileSize>>10)
+	}
+	if err := s.ensureDir(); err != nil {
+		return err
+	}
+	p := filepath.Join(s.Dir, name)
+	if err := writeAtomic(p, data, 0o600); err != nil {
+		return &FileError{Path: p, Problem: "can't save: " + plainOSError(err), Err: err}
+	}
+	return nil
+}
+
+// checkName refuses names that would reach outside the settings folder or
+// overwrite the key file.
+func checkName(name string) error {
+	if name == "" || name == "." || name == ".." || name != filepath.Base(name) || strings.ContainsAny(name, `/\`) {
+		return fmt.Errorf("invalid settings file name %q", name)
+	}
+	if name == KeyFileName {
+		return fmt.Errorf("use SaveKey/StoredKey for the API key file")
+	}
+	return nil
+}
