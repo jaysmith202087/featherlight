@@ -5,6 +5,15 @@ Remove an entry (or move it to a "Resolved" note in PROGRESS.md) once fixed.
 
 ## Open
 
+- **2026-12-19 — Build can't push tags or create GitHub releases.** On
+  Day 7 `git push origin v0.1.0-alpha` was refused (HTTP 403) and the GitHub
+  API refused both creating a release and creating the tag ref. Pushing
+  branches to `main` works. The v0.1.0-alpha tag and pre-release need Jared:
+  see docs/releases/v0.1.0-alpha.md. The same will apply to v0.2.0-beta
+  (Day 17), v0.3.0-beta (Day 32), v0.9.0-rc1 (Day 44) and v1.0 (Day 60)
+  unless the session's GitHub permissions change; each release day should
+  prepare a docs/releases/<tag>.md like this one.
+
 - **2026-12-11 — Build workspace can't reach proxy.golang.org.** The cloud
   workspace that runs the daily build blocks the Go module proxy, so
   `go install golang.org/dl/go1.20.14@latest` fails there. Workaround used:
