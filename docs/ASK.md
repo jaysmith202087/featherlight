@@ -1,0 +1,68 @@
+# One-shot questions: `featherlight ask`
+
+`featherlight ask` sends Claude a single question and prints the reply as it
+arrives. Nothing is saved, and there is no conversation history — each `ask`
+starts fresh. (Interactive chat with history arrives in v0.2.)
+
+Before the first question, run `featherlight setup` once to save your API key.
+
+## Examples
+
+```sh
+featherlight ask "What is a good way to back up an old laptop?"
+featherlight ask --model sonnet "Write a short thank-you note to my neighbour"
+featherlight ask --system "Answer in Spanish" "How do I reset a router?"
+```
+
+On Windows, use double quotes around the question in the command prompt.
+
+### Piping text in
+
+A `-` among the words means "read piped text here". The question comes first,
+then a blank line, then the piped text:
+
+```sh
+featherlight ask "Explain this error:" - < error.txt
+dmesg | tail -n 20 | featherlight ask "What is wrong with this machine?" -
+echo "What is RAM?" | featherlight ask        # no words: the pipe is the question
+```
+
+Piped text must be UTF-8 and at most 1 MB, so a mistaken pipe can't use up a
+small laptop's memory or run up a large bill.
+
+To ask something that begins with a dash, put `--` first:
+`featherlight ask -- "-v means verbose?"`.
+
+## Options
+
+Options can go before or after the question.
+
+| Option | Meaning |
+| --- | --- |
+| `--model <choice>` | Model for this question only: a number from `featherlight models`, a name such as `haiku`, `sonnet` or `opus`, or a full model ID. Without it, your saved choice (or the default, the newest Haiku) is used. |
+| `--max-tokens <n>` | Longest reply to ask for (1–128000; the model may allow less). Default: your setting, normally 1024 — about 750 words. |
+| `--system <text>` | Instructions for Claude, such as a language or a style. |
+| `--no-stream` | Wait for the whole reply, then print it. Useful on links where streaming is unreliable. |
+| `--usage` | After the reply, print the model and token counts (on stderr). |
+
+## What you see
+
+- The reply goes to standard output; notes and errors go to standard error,
+  so `featherlight ask "..." > answer.txt` saves just the answer.
+- **Ctrl-C** stops a reply early. What arrived so far stays on screen and a
+  note says it is incomplete.
+- If the reply hit the length limit you'll see a note suggesting a larger
+  `--max-tokens`.
+- Errors are explained in plain English: a wrong key, no credit, rate
+  limits, Anthropic being busy, a retired model (try
+  `featherlight models --refresh`), certificate or clock problems, and
+  connection trouble.
+
+## Exit codes
+
+| Code | Meaning |
+| --- | --- |
+| 0 | The reply was printed. |
+| 1 | Something failed (no key, network, API error). The reason is on stderr. |
+| 2 | The command line was wrong (empty question, unknown option or model). |
+| 130 | Stopped with Ctrl-C. |

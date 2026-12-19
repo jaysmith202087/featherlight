@@ -6,6 +6,7 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"os"
@@ -39,6 +40,9 @@ type Env struct {
 	NewClient func(key string) *api.Client
 	// Now returns the current time; nil means time.Now.
 	Now func() time.Time
+	// Ctx, when set, is used for requests instead of a context that Ctrl-C
+	// cancels. Tests use it to simulate Ctrl-C.
+	Ctx context.Context
 }
 
 // command is one sub-command, such as "version".
@@ -50,9 +54,10 @@ type command struct {
 }
 
 // commands returns every sub-command, in the order help lists them.
-// Later roadmap days add chat, ask and serve here.
+// Later roadmap days add chat and serve here.
 func commands() []command {
 	return []command{
+		{name: "ask", summary: "Ask Claude one question and print the reply", run: runAsk},
 		{name: "setup", summary: "Save your Anthropic API key and settings", run: runSetup},
 		{name: "models", summary: "List the Claude models and choose one", run: runModels},
 		{name: "help", aliases: []string{"-h", "--help", "-help"}, summary: "Show this help", run: runHelp},
@@ -175,6 +180,11 @@ func runHelp(env Env) int {
 		fmt.Fprintf(w, "  %-*s  %s\n", width, c.name, c.summary)
 	}
 	fmt.Fprintln(w)
+	fmt.Fprintln(w, "Getting started:")
+	fmt.Fprintln(w, "  featherlight setup                 save your Anthropic API key")
+	fmt.Fprintln(w, `  featherlight ask "your question"   ask Claude something`)
+	fmt.Fprintln(w)
+	fmt.Fprintln(w, "Add --help after a command for its options.")
 	fmt.Fprintln(w, "Project home: https://github.com/jaysmith202087/featherlight")
 	return ExitOK
 }

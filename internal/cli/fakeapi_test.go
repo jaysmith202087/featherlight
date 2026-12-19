@@ -1,7 +1,9 @@
 package cli
 
 import (
+	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -30,6 +32,16 @@ type fakeAPI struct {
 	keys   []string
 	down   bool
 	status int // when non-zero, reply with this status and error_<status>.json
+
+	// Messages endpoint. stream (default stream_ok.sse) and message
+	// (default message_ok.json) name the recorded fixtures served for
+	// streamed and plain requests; bodies holds every request body sent.
+	stream  string
+	message string
+	bodies  [][]byte
+	// block, when set, makes a streamed reply send its first event and then
+	// wait until the request is cancelled (to test Ctrl-C).
+	block bool
 }
 
 func newFakeAPI(t *testing.T) *fakeAPI {
@@ -49,15 +61,23 @@ func newFakeAPI(t *testing.T) *fakeAPI {
 		f.keys = append(f.keys, key)
 		status := f.status
 		f.mu.Unlock()
+		if r.URL.Path == "/v1/messages" && r.Method == http.MethodPost && status == 0 && !strings.Contains(key, "REJECT") {
+			f.serveMessage(w, r)
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
 		switch {
-		case r.URL.Path != "/v1/models":
+		case r.URL.Path != "/v1/models" && r.URL.Path != "/v1/messages":
 			http.NotFound(w, r)
 		case strings.Contains(key, "REJECT"):
 			w.WriteHeader(http.StatusUnauthorized)
 			w.Write(unauthorized)
 		case status != 0:
-			b, _ := os.ReadFile(filepath.Join("..", "api", "testdata", "error_"+strconv.Itoa(status)+".json"))
+			name := "error_" + strconv.Itoa(status) + ".json"
+			if status == http.StatusNotFound {
+				name = "error_404_model.json"
+			}
+			b, _ := os.ReadFile(filepath.Join("..", "api", "testdata", name))
 			w.WriteHeader(status)
 			w.Write(b)
 		default:
@@ -104,4 +124,75 @@ func (f *fakeAPI) callCount() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.calls
+}
+
+// serveMessage answers POST /v1/messages from the recorded fixtures.
+func (f *fakeAPI) serveMessage(w http.ResponseWriter, r *http.Request) {
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		f.t.Errorf("fake API: reading body: %v", err)
+		return
+	}
+	var req struct {
+		Stream bool `json:"stream"`
+	}
+	if err := json.Unmarshal(body, &req); err != nil {
+		f.t.Errorf("fake API: bad request body: %v", err)
+	}
+	f.mu.Lock()
+	f.bodies = append(f.bodies, body)
+	stream, message, block := f.stream, f.message, f.block
+	f.mu.Unlock()
+	if !req.Stream {
+		if message == "" {
+			message = "message_ok.json"
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Write(f.fixture(message))
+		return
+	}
+	if stream == "" {
+		stream = "stream_ok.sse"
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	data := f.fixture(stream)
+	if block {
+		// Send events up to the first text delta, then hang.
+		i := strings.Index(string(data), "event: content_block_delta")
+		j := strings.Index(string(data[i:]), "\n\n")
+		w.Write(data[:i+j+2])
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+		return
+	}
+	w.Write(data)
+}
+
+func (f *fakeAPI) fixture(name string) []byte {
+	b, err := os.ReadFile(filepath.Join("..", "api", "testdata", name))
+	if err != nil {
+		f.t.Errorf("fake API: %v", err) // not Fatal: this runs on the server's goroutine
+	}
+	return b
+}
+
+// lastBody returns the last messages request body, decoded.
+func (f *fakeAPI) lastBody(t *testing.T) map[string]interface{} {
+	t.Helper()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.bodies) == 0 {
+		t.Fatal("no messages request was sent")
+	}
+	var m map[string]interface{}
+	if err := json.Unmarshal(f.bodies[len(f.bodies)-1], &m); err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
+func (f *fakeAPI) messageCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.bodies)
 }
