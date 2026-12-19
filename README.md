@@ -5,10 +5,11 @@
 claude.ai — Windows 7 SP1, macOS 10.13 High Sierra, 32-bit Linux netbooks —
 using your own Anthropic API key.
 
-> **Status: early development (Day 5 of a 60-day build).** Nothing is ready
-> for everyday use yet. The first alpha (`v0.1.0-alpha`) is planned for
-> Dec 17, 2026 and v1.0 for Feb 8, 2027. Follow along in
-> [PROGRESS.md](PROGRESS.md); the full roadmap is in [PLAN.md](PLAN.md).
+> **Status: first alpha, `v0.1.0-alpha` (Day 7 of a 60-day build).** You can
+> save your key, pick a model and ask one-shot questions from the terminal.
+> Interactive chat comes in v0.2 and the web page in v0.3; v1.0 is planned
+> for Day 60. Expect rough edges. Follow along in [PROGRESS.md](PROGRESS.md);
+> the full roadmap is in [PLAN.md](PLAN.md).
 
 ## What it will do
 
@@ -24,6 +25,21 @@ using your own Anthropic API key.
 
 Featherlight does the heavy lifting — the secure connection to Anthropic,
 streaming, history — so the old machine only has to show text.
+
+## Try the alpha
+
+Download the file for your computer from the
+[v0.1.0-alpha release](https://github.com/jaysmith202087/featherlight/releases/tag/v0.1.0-alpha)
+(see [Builds](#builds) for which one), or build from source. Then:
+
+```
+featherlight setup                                  # paste your API key once
+featherlight ask "What can I do with an old laptop?"
+featherlight ask --model sonnet "Explain this error:" - < error.txt
+```
+
+Replies stream in as they are written; Ctrl-C stops one early. Options and
+piping: [docs/ASK.md](docs/ASK.md).
 
 ## Your API key
 

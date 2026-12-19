@@ -6,8 +6,23 @@ All notable changes to Featherlight are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.1.0-alpha] - 2026-12-19
+
+First alpha: save your key, choose a model, and ask one-shot questions from
+the terminal. Not yet tested against the live API by the automated build
+(tests use recorded replies); please report problems.
+
 ### Added
 
+- `featherlight ask "question"`: asks Claude one question and streams the
+  reply to the terminal. Options `--model`, `--max-tokens`, `--system`,
+  `--no-stream` and `--usage` (token counts on stderr), placed before or after
+  the question. A `-` reads piped text (UTF-8, up to 1 MB) and adds it after
+  the question; with no words the pipe is the question. Ctrl-C stops a reply
+  and keeps what arrived (exit code 130); length-limit, refusal and partial
+  replies are explained; a retired model suggests `featherlight models
+  --refresh`. With a saved model, `ask` makes no extra network call.
+  docs/ASK.md.
 - Repository setup: Go module, MIT license, README, contributing guide, code
   of conduct, security policy, Makefile and CI (gofmt, vet, tests).
 - `featherlight help` and `featherlight version` (version, commit, build date,
@@ -79,3 +94,6 @@ All notable changes to Featherlight are listed here. The format follows
   the binary.
 - 32-bit x86 builds use `GO386=softfloat` (CPUs without SSE2) and 32-bit ARM
   builds use `GOARM=6` (Raspberry Pi Zero/1).
+
+[Unreleased]: https://github.com/jaysmith202087/featherlight/compare/v0.1.0-alpha...HEAD
+[0.1.0-alpha]: https://github.com/jaysmith202087/featherlight/releases/tag/v0.1.0-alpha
