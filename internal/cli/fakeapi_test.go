@@ -32,6 +32,9 @@ type fakeAPI struct {
 	keys   []string
 	down   bool
 	status int // when non-zero, reply with this status and error_<status>.json
+	// failMessages makes the next N messages requests fail with a 529
+	// (overloaded), then requests succeed again.
+	failMessages int
 
 	// Messages endpoint. stream (default stream_ok.sse) and message
 	// (default message_ok.json) name the recorded fixtures served for
@@ -60,6 +63,11 @@ func newFakeAPI(t *testing.T) *fakeAPI {
 		key := r.Header.Get("x-api-key")
 		f.keys = append(f.keys, key)
 		status := f.status
+		if r.URL.Path == "/v1/messages" && f.failMessages > 0 {
+			f.failMessages--
+			status = http.StatusServiceUnavailable + 26 // 529
+			f.bodies = append(f.bodies, nil)
+		}
 		f.mu.Unlock()
 		if r.URL.Path == "/v1/messages" && r.Method == http.MethodPost && status == 0 && !strings.Contains(key, "REJECT") {
 			f.serveMessage(w, r)
@@ -174,6 +182,25 @@ func (f *fakeAPI) fixture(name string) []byte {
 		f.t.Errorf("fake API: %v", err) // not Fatal: this runs on the server's goroutine
 	}
 	return b
+}
+
+// body returns the i-th messages request body (0-based), decoded. Requests
+// failed by failMessages have a nil body.
+func (f *fakeAPI) body(t *testing.T, i int) map[string]interface{} {
+	t.Helper()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if i >= len(f.bodies) {
+		t.Fatalf("want request %d, only %d were sent", i, len(f.bodies))
+	}
+	var m map[string]interface{}
+	if f.bodies[i] == nil {
+		return nil
+	}
+	if err := json.Unmarshal(f.bodies[i], &m); err != nil {
+		t.Fatal(err)
+	}
+	return m
 }
 
 // lastBody returns the last messages request body, decoded.

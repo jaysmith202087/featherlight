@@ -43,3 +43,21 @@ func TestRegularFileIsNotTerminal(t *testing.T) {
 		t.Error("EchoOff on a regular file succeeded")
 	}
 }
+
+func TestMakeRawRefusesNonTerminals(t *testing.T) {
+	if _, err := MakeRaw(nil); !errors.Is(err, ErrNotTerminal) {
+		t.Errorf("MakeRaw(nil) err = %v; want ErrNotTerminal", err)
+	}
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	defer w.Close()
+	if _, err := MakeRaw(r); err == nil {
+		t.Error("MakeRaw on a pipe succeeded")
+	}
+	if Width(r) != 0 {
+		t.Error("Width of a pipe isn't 0")
+	}
+}

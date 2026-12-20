@@ -1,0 +1,324 @@
+package cli
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/jaysmith202087/featherlight/internal/api"
+	"github.com/jaysmith202087/featherlight/internal/lineedit"
+	"github.com/jaysmith202087/featherlight/internal/term"
+)
+
+// chatPrompt is shown before each line the user types.
+const chatPrompt = "You: "
+
+// replyLabel starts each of Claude's replies.
+const replyLabel = "Claude: "
+
+// MaxChatLine caps one typed or piped message, like MaxAskInput for 'ask'.
+const MaxChatLine = MaxAskInput
+
+func chatUsage(e io.Writer, fs *flag.FlagSet) {
+	fmt.Fprintln(e, "Usage:")
+	fmt.Fprintln(e, "  featherlight [chat] [options]")
+	fmt.Fprintln(e)
+	fmt.Fprintln(e, "Starts a conversation with Claude in this window. Type a message and press")
+	fmt.Fprintln(e, "Enter; Claude remembers everything said earlier in the conversation.")
+	fmt.Fprintln(e, "Type /quit or press Ctrl-D (Ctrl-Z then Enter on Windows) to leave.")
+	fmt.Fprintln(e, "Nothing is saved when you leave.")
+	fmt.Fprintln(e)
+	fmt.Fprintln(e, "Options:")
+	fs.PrintDefaults()
+}
+
+func runChat(env Env) int {
+	var opt askOptions
+	fs := flag.NewFlagSet("chat", flag.ContinueOnError)
+	fs.SetOutput(env.Stderr)
+	fs.StringVar(&opt.model, "model", "", "model for this chat only (a list number, a name like \"sonnet\", or a full ID)")
+	fs.IntVar(&opt.maxTokens, "max-tokens", 0, "longest reply to ask for, in tokens (default: your setting, normally 1024)")
+	fs.StringVar(&opt.system, "system", "", "instructions for Claude for the whole chat, for example \"Answer in Spanish\"")
+	fs.Usage = func() { chatUsage(env.Stderr, fs) }
+	if err := fs.Parse(env.Args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return ExitOK
+		}
+		return ExitUsage
+	}
+	if fs.NArg() > 0 {
+		fmt.Fprintf(env.Stderr, "featherlight: chat doesn't take a question on the command line (got %q).\n", strings.Join(fs.Args(), " "))
+		fmt.Fprintln(env.Stderr, `Start the chat and type it there, or use: featherlight ask "your question"`)
+		return ExitUsage
+	}
+	if opt.maxTokens < 0 || opt.maxTokens > maxAskTokens {
+		fmt.Fprintf(env.Stderr, "featherlight: --max-tokens must be between 1 and %d\n", maxAskTokens)
+		return ExitUsage
+	}
+
+	sess, code := openSession(env, opt.model, opt.maxTokens)
+	if code != ExitOK {
+		return code
+	}
+	c := &chat{
+		env:    env,
+		sess:   sess,
+		system: strings.TrimSpace(opt.system),
+		in:     newChatInput(env),
+	}
+	return c.run()
+}
+
+// chat is one interactive conversation.
+type chat struct {
+	env     Env
+	sess    session
+	system  string
+	in      *chatInput
+	history []api.Message // alternating user / assistant turns
+}
+
+func (c *chat) run() int {
+	out := c.env.Stdout
+	if c.in.interactive {
+		fmt.Fprintf(out, "Featherlight chat with %s. Type /help for help, /quit to leave.\n\n", c.sess.model)
+	}
+	for {
+		line, err := c.in.read(chatPrompt)
+		switch {
+		case errors.Is(err, lineedit.ErrInterrupted):
+			if strings.TrimSpace(line) == "" {
+				return c.bye()
+			}
+			continue // Ctrl-C with text typed: drop the line, ask again
+		case errors.Is(err, io.EOF):
+			return c.bye()
+		case err != nil:
+			fmt.Fprintln(c.env.Stderr, "featherlight:", err)
+			return ExitError
+		}
+		text := strings.TrimSpace(strings.TrimPrefix(line, "\uFEFF"))
+		if text == "" {
+			continue
+		}
+		if !utf8.ValidString(text) {
+			fmt.Fprintln(c.env.Stderr, "featherlight: that message isn't valid text (UTF-8), so it wasn't sent.")
+			continue
+		}
+		c.in.history.Add(line)
+		if name, ok := chatCommand(text); ok {
+			if quit := c.command(name); quit {
+				return c.bye()
+			}
+			continue
+		}
+		c.turn(text)
+	}
+}
+
+func (c *chat) bye() int {
+	if c.in.interactive {
+		fmt.Fprintln(c.env.Stdout, "Bye!")
+	}
+	return ExitOK
+}
+
+// chatCommand reports whether text is a slash command such as "/quit" and
+// returns its name. Text like "/etc/hosts is missing" or "/ 2" is a message.
+func chatCommand(text string) (string, bool) {
+	if !strings.HasPrefix(text, "/") || strings.ContainsAny(text, " \t") {
+		return "", false
+	}
+	name := strings.ToLower(text[1:])
+	if name == "" {
+		return "", false
+	}
+	for _, r := range name {
+		if (r < 'a' || r > 'z') && r != '?' {
+			return "", false
+		}
+	}
+	return name, true
+}
+
+// command runs a slash command and reports whether the chat should end.
+func (c *chat) command(name string) bool {
+	out := c.env.Stdout
+	switch name {
+	case "quit", "exit", "bye", "q":
+		return true
+	case "help", "h", "?":
+		fmt.Fprintln(out, "Type a message and press Enter to send it. Claude sees the whole conversation.")
+		fmt.Fprintln(out, "  /help        show this help")
+		fmt.Fprintln(out, "  /quit        leave (or press Ctrl-D; Ctrl-Z then Enter on Windows)")
+		if c.in.editor != nil {
+			fmt.Fprintln(out, "Editing keys:")
+			fmt.Fprintln(out, "  Left/Right, Home/End    move (also Ctrl-B/F, Ctrl-A/E)")
+			fmt.Fprintln(out, "  Ctrl-Left/Right         move by word (also Alt-B/F)")
+			fmt.Fprintln(out, "  Backspace, Delete       delete a character")
+			fmt.Fprintln(out, "  Ctrl-W, Ctrl-U, Ctrl-K  delete the word before / to the start / to the end")
+			fmt.Fprintln(out, "  Up/Down                 earlier messages (also Ctrl-P/N)")
+			fmt.Fprintln(out, "  Ctrl-L                  clear the screen")
+			fmt.Fprintln(out, "  Ctrl-C                  clear the line; on an empty line, leave")
+		} else if c.in.interactive {
+			fmt.Fprintln(out, "Use Left/Right to edit and Up/Down for earlier messages.")
+		}
+		fmt.Fprintln(out)
+	default:
+		fmt.Fprintf(out, "Unknown command /%s. Type /help to see the commands.\n\n", name)
+	}
+	return false
+}
+
+// turn sends text with the conversation so far and prints the reply. A
+// reply that fails is not kept, and neither is the message that asked for
+// it, so the conversation stays valid; the message can be sent again from
+// the history (Up arrow).
+func (c *chat) turn(text string) {
+	env := c.env
+	c.history = append(c.history, api.UserText(text))
+	req := api.MessageRequest{
+		Model:     c.sess.model,
+		MaxTokens: c.sess.maxTokens,
+		Messages:  append([]api.Message(nil), c.history...),
+		System:    c.system,
+	}
+	ctx := env.Ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+
+	io.WriteString(env.Stdout, replyLabel)
+	out := &lineEndWriter{w: env.Stdout}
+	resp, err := c.sess.client.StreamMessage(ctx, req, func(s string) { io.WriteString(out, s) })
+	if out.wrote {
+		out.finish()
+	} else {
+		io.WriteString(env.Stdout, "\n") // end the label's line
+	}
+
+	reply := ""
+	if resp != nil {
+		reply = resp.Text()
+	}
+	if err != nil {
+		c.history = c.history[:len(c.history)-1]
+		if out.wrote {
+			fmt.Fprintln(env.Stderr, "(The reply above is incomplete and won't be part of the conversation.)")
+		}
+		fmt.Fprintln(env.Stderr, "featherlight:", api.Explain(err))
+		var ae *api.APIError
+		if errors.As(err, &ae) && (ae.StatusCode == 404 || ae.Type == "not_found_error") {
+			fmt.Fprintf(env.Stderr, "Model used: %s. Leave the chat and run 'featherlight models --refresh' to see the current list.\n", req.Model)
+		}
+		if c.in.interactive {
+			fmt.Fprintln(env.Stderr, "Your message wasn't kept. Press Up to get it back and send it again.")
+		}
+		fmt.Fprintln(env.Stdout)
+		return
+	}
+	if note := resp.StopNote(); note != "" {
+		fmt.Fprintln(env.Stderr, note)
+	}
+	if strings.TrimSpace(reply) == "" {
+		// The API refuses an empty assistant turn, so drop the pair.
+		c.history = c.history[:len(c.history)-1]
+		fmt.Fprintln(env.Stderr, "(Claude sent an empty reply, so this exchange won't be part of the conversation.)")
+	} else {
+		c.history = append(c.history, api.AssistantText(reply))
+	}
+	fmt.Fprintln(env.Stdout)
+}
+
+// chatInput reads the user's lines: with Featherlight's line editor on a
+// terminal that supports raw mode (Linux, macOS), with the terminal's own
+// line input otherwise (the Windows console has arrow-key editing and
+// history built in), or line by line from a pipe or file (no prompts).
+type chatInput struct {
+	in          *bufio.Reader
+	out         io.Writer
+	file        *os.File // the terminal, when input is one
+	editor      *lineedit.Editor
+	history     *lineedit.History
+	interactive bool
+}
+
+func newChatInput(env Env) *chatInput {
+	ci := &chatInput{in: bufio.NewReader(env.Stdin), out: env.Stdout, history: &lineedit.History{}}
+	f, isFile := env.Stdin.(*os.File)
+	switch {
+	case env.forceEditor:
+		// Tests: drive the editor with scripted keys, no real terminal.
+		ci.interactive = true
+		ci.editor = &lineedit.Editor{In: ci.in, Out: env.Stdout, History: ci.history}
+	case isFile && term.IsTerminal(f):
+		ci.interactive = true
+		ci.file = f
+		if restore, err := term.MakeRaw(f); err == nil {
+			restore()
+			width := func() int { return term.Width(f) }
+			if of, ok := env.Stdout.(*os.File); ok {
+				width = func() int {
+					if w := term.Width(of); w > 0 {
+						return w
+					}
+					return term.Width(f)
+				}
+			}
+			ci.editor = &lineedit.Editor{In: ci.in, Out: env.Stdout, History: ci.history, Width: width}
+		}
+	}
+	return ci
+}
+
+// read shows prompt (when interactive) and returns one line.
+func (ci *chatInput) read(prompt string) (string, error) {
+	if ci.editor != nil {
+		if ci.file != nil {
+			restore, err := term.MakeRaw(ci.file)
+			if err != nil {
+				ci.editor = nil // fall back to plain line input from now on
+				return ci.read(prompt)
+			}
+			defer restore()
+		}
+		return ci.editor.ReadLine(prompt)
+	}
+	if ci.interactive {
+		fmt.Fprint(ci.out, prompt)
+	}
+	s, err := readLimitedLine(ci.in, MaxChatLine)
+	if err != nil && !(errors.Is(err, io.EOF) && s != "") {
+		if ci.interactive && errors.Is(err, io.EOF) {
+			fmt.Fprintln(ci.out)
+		}
+		return "", err
+	}
+	return strings.TrimRight(s, "\r\n"), nil
+}
+
+// readLimitedLine reads one line, keeping at most limit bytes of it (the
+// rest of a longer line is read and dropped).
+func readLimitedLine(r *bufio.Reader, limit int) (string, error) {
+	var b []byte
+	for {
+		chunk, err := r.ReadSlice('\n')
+		if len(b) < limit {
+			room := limit - len(b)
+			if len(chunk) < room {
+				room = len(chunk)
+			}
+			b = append(b, chunk[:room]...)
+		}
+		if errors.Is(err, bufio.ErrBufferFull) {
+			continue
+		}
+		return string(b), err
+	}
+}

@@ -47,3 +47,36 @@ func EchoOff(f *os.File) (restore func(), err error) {
 		}
 	}, nil
 }
+
+// MakeRaw puts f into raw mode for a line editor: keys arrive one at a time
+// and unechoed, and Ctrl-C arrives as a byte instead of a signal. Output
+// processing is kept, so "\n" still starts a new line. It returns a function
+// that puts the previous settings back; that function is safe to call more
+// than once. It returns ErrNotTerminal if f isn't a terminal and
+// ErrUnsupported where raw mode isn't available (Windows, where Featherlight
+// uses the console's own line editing instead).
+func MakeRaw(f *os.File) (restore func(), err error) {
+	if f == nil {
+		return nil, ErrNotTerminal
+	}
+	undo, err := makeRaw(f.Fd())
+	if err != nil {
+		return nil, err
+	}
+	done := false
+	return func() {
+		if !done {
+			done = true
+			undo()
+		}
+	}, nil
+}
+
+// Width returns the terminal's width in columns, or 0 if it can't be found
+// (not a terminal, or an unsupported system).
+func Width(f *os.File) int {
+	if f == nil {
+		return 0
+	}
+	return width(f.Fd())
+}

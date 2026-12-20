@@ -38,7 +38,10 @@ first unchecked day. Days are tracked by number, not calendar date.
 
 ## Phase 2 — Terminal chat
 
-- [ ] Day 8 — Interactive chat with multi-turn history and basic line editing.
+- [x] Day 8 — Interactive chat with multi-turn history and basic line editing.
+  - 2026-12-20: `featherlight` (no args) and `featherlight chat` start a chat: full history sent each turn, `--model`/`--max-tokens`/`--system`, `/help` and `/quit` (`/exit`, `/bye`, `/q`); only one-word `/x` lines are commands, so "/etc/hosts …" is a message. Failed or cut-off replies drop that exchange (history stays valid) and Up brings the message back; length-limited replies are kept with a note; empty replies are dropped. Piped input = one message per line, replies only. New `internal/lineedit` (arrows, Home/End, word moves/deletes, Ctrl-A/E/B/F/U/K/W/T/L, Up/Down history with edits kept while browsing, wide/combining-character cursor maths, sideways scroll for long lines, no per-key redraw during pastes, 32K-character cap) and `term.MakeRaw`/`term.Width`. `ask` and `chat` now share `openSession`. ~90 new tests incl. a chat on a real pty (raw mode on for typing, off for the reply, terminal restored). docs/CHAT.md, README, CHANGELOG.
+  - Decisions: Windows keeps the console's own cooked line input (Win7 has no escape-sequence input; its console already has arrow editing, Up/Down and F7 history, and Go reads it as UTF-8) — Day 10 can revisit. Replies stream (reusing the Day 4 code) but Ctrl-C during a reply still ends the program — that's Day 9. Ctrl-C clears a typed line, on an empty line it leaves. History is per session, in memory.
+  - Follow-up: Day 9 — Ctrl-C stops a reply and keeps the chat; Day 11 adds the rest of the slash commands to `chat.command`; Day 16 bracketed/multi-line paste (today each pasted line is its own message).
 - [ ] Day 9 — Stream replies to the terminal; Ctrl-C stops a reply without quitting.
 - [ ] Day 10 — Windows console support: UTF-8, color only where the console supports it, plain…
 - [ ] Day 11 — Slash commands: `/new` `/model` `/save` `/load` `/clear` `/cost` `/help` `/quit`.

@@ -6,6 +6,28 @@ All notable changes to Featherlight are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Interactive chat: run `featherlight` (or `featherlight chat`) and type.
+  The whole conversation is sent with each message, so follow-up questions
+  work. Options `--model`, `--max-tokens`, `--system`; `/help` and `/quit`
+  (also `/exit`, `/bye`, `/q`). A failed reply drops that exchange so the
+  conversation stays valid, and Up brings the message back to resend. Piped
+  input sends one message per line and prints only the replies.
+  docs/CHAT.md.
+- Line editor for Linux and macOS terminals (`internal/lineedit`): arrow
+  keys, Home/End, word moves and deletes, Ctrl-U/K/W/T/L, Up/Down history,
+  correct cursor placement for accented, CJK and emoji text, sideways
+  scrolling for long lines, and no per-key redraw during a paste. On Windows
+  the console's own line editing (which works on Windows 7) is used.
+- `internal/term`: raw mode (`MakeRaw`) and terminal width (`Width`) for
+  Linux and macOS.
+
+### Changed
+
+- Running `featherlight` with no arguments starts a chat instead of showing
+  help.
+
 ## [0.1.0-alpha] - 2026-12-19
 
 First alpha: save your key, choose a model, and ask one-shot questions from
