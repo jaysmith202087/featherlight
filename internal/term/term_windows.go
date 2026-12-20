@@ -31,3 +31,10 @@ func echoOff(fd uintptr) (func(), error) {
 	}
 	return func() { _ = setConsoleMode(h, old) }, nil
 }
+
+// makeRaw isn't used on Windows: the console's own line input already has
+// arrow-key editing and history (Up/Down, F7), and it works on Windows 7,
+// where escape-sequence input doesn't exist.
+func makeRaw(fd uintptr) (func(), error) { return nil, ErrUnsupported }
+
+func width(fd uintptr) int { return 0 }

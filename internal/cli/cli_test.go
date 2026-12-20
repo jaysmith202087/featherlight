@@ -15,19 +15,6 @@ func run(args ...string) (code int, stdout, stderr string) {
 	return code, out.String(), errb.String()
 }
 
-func TestNoArgsShowsHelp(t *testing.T) {
-	code, out, errOut := run()
-	if code != ExitOK {
-		t.Fatalf("exit = %d; want %d", code, ExitOK)
-	}
-	if !strings.Contains(out, "Usage:") || !strings.Contains(out, "version") {
-		t.Fatalf("help output missing parts:\n%s", out)
-	}
-	if errOut != "" {
-		t.Fatalf("unexpected stderr: %q", errOut)
-	}
-}
-
 func TestHelpAliases(t *testing.T) {
 	for _, a := range []string{"help", "-h", "--help", "-help"} {
 		code, out, _ := run(a)

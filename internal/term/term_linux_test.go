@@ -107,3 +107,53 @@ func TestHiddenInputIsNotEchoed(t *testing.T) {
 		t.Error("nothing echoed; want the newline")
 	}
 }
+
+func TestMakeRawOnPTY(t *testing.T) {
+	m, s := openPTY(t)
+	before, err := getTermios(s.Fd())
+	if err != nil {
+		t.Fatal(err)
+	}
+	restore, err := MakeRaw(s)
+	if err != nil {
+		t.Fatalf("MakeRaw: %v", err)
+	}
+	during, _ := getTermios(s.Fd())
+	for name, bit := range map[string]uint32{"ECHO": syscall.ECHO, "ICANON": syscall.ICANON, "ISIG": syscall.ISIG} {
+		if during.Lflag&bit != 0 {
+			t.Errorf("%s still on in raw mode", name)
+		}
+	}
+	if during.Oflag&syscall.OPOST == 0 {
+		t.Error("output processing turned off; want \\n to keep working")
+	}
+	// A Ctrl-C typed on the terminal must reach the program as a byte.
+	if _, err := m.Write([]byte{3}); err != nil {
+		t.Fatal(err)
+	}
+	buf := make([]byte, 1)
+	s.SetReadDeadline(time.Now().Add(2 * time.Second))
+	if n, err := s.Read(buf); err != nil || n != 1 || buf[0] != 3 {
+		t.Errorf("read %d %v %v; want the Ctrl-C byte", n, buf, err)
+	}
+	restore()
+	restore()
+	after, _ := getTermios(s.Fd())
+	if after.Lflag != before.Lflag || after.Iflag != before.Iflag {
+		t.Errorf("settings not restored: Lflag %#x→%#x Iflag %#x→%#x", before.Lflag, after.Lflag, before.Iflag, after.Iflag)
+	}
+}
+
+func TestWidthOnPTY(t *testing.T) {
+	_, s := openPTY(t)
+	ws := winsize{Row: 24, Col: 97}
+	if _, _, e := syscall.Syscall(syscall.SYS_IOCTL, s.Fd(), syscall.TIOCSWINSZ, uintptr(unsafe.Pointer(&ws))); e != 0 {
+		t.Skipf("TIOCSWINSZ: %v", e)
+	}
+	if got := Width(s); got != 97 {
+		t.Errorf("Width = %d, want 97", got)
+	}
+	if got := Width(nil); got != 0 {
+		t.Errorf("Width(nil) = %d", got)
+	}
+}

@@ -84,45 +84,63 @@ func runAsk(env Env) int {
 		return code
 	}
 
+	sess, code := openSession(env, opt.model, opt.maxTokens)
+	if code != ExitOK {
+		return code
+	}
+	req := api.MessageRequest{
+		Model:     sess.model,
+		MaxTokens: sess.maxTokens,
+		Messages:  []api.Message{api.UserText(question)},
+		System:    strings.TrimSpace(opt.system),
+	}
+	return sendAsk(env, sess.client, req, opt)
+}
+
+// session is what a command needs to talk to Claude: a client with the
+// user's key, the model and the longest reply to ask for.
+type session struct {
+	client    *api.Client
+	model     string
+	maxTokens int
+}
+
+// openSession reads the key and settings and picks the model (--model, else
+// the saved choice, else the default) and reply length (--max-tokens, else
+// the saved setting). Problems are explained on stderr; the int is ExitOK or
+// the exit code to stop with.
+func openSession(env Env, flagModel string, flagMaxTokens int) (session, int) {
 	store, err := config.Open(env.Getenv)
 	if err != nil {
 		fmt.Fprintln(env.Stderr, "featherlight:", err)
-		return ExitError
+		return session{}, ExitError
 	}
 	key, warns, err := store.ResolveKey()
 	warnAll(env.Stderr, warns)
 	if err != nil {
 		fmt.Fprintln(env.Stderr, "featherlight:", err)
-		return ExitError
+		return session{}, ExitError
 	}
 	if !key.IsSet() {
 		fmt.Fprintln(env.Stderr, "featherlight: no API key is set yet. Run 'featherlight setup' to add yours.")
-		return ExitError
+		return session{}, ExitError
 	}
 	cfg, cerr := store.Load()
 	if cerr != nil {
 		fmt.Fprintln(env.Stderr, "warning:", cerr)
 	}
-
-	model, code := askModel(env, store, cfg, opt.model)
+	model, code := askModel(env, store, cfg, flagModel)
 	if code != ExitOK {
-		return code
+		return session{}, code
 	}
 	maxTokens := cfg.MaxTokens
-	if opt.maxTokens > 0 {
-		maxTokens = opt.maxTokens
+	if flagMaxTokens > 0 {
+		maxTokens = flagMaxTokens
 	}
 	if maxTokens <= 0 {
 		maxTokens = config.DefaultMaxTokens
 	}
-
-	req := api.MessageRequest{
-		Model:     model,
-		MaxTokens: maxTokens,
-		Messages:  []api.Message{api.UserText(question)},
-		System:    strings.TrimSpace(opt.system),
-	}
-	return sendAsk(env, env.newClient(key.Value()), req, opt)
+	return session{client: env.newClient(key.Value()), model: model, maxTokens: maxTokens}, ExitOK
 }
 
 // parseInterspersed parses flags that may come before or after the words of

@@ -5,3 +5,7 @@ package term
 func isTerminal(fd uintptr) bool { return false }
 
 func echoOff(fd uintptr) (func(), error) { return nil, ErrUnsupported }
+
+func makeRaw(fd uintptr) (func(), error) { return nil, ErrUnsupported }
+
+func width(fd uintptr) int { return 0 }

@@ -43,6 +43,10 @@ type Env struct {
 	// Ctx, when set, is used for requests instead of a context that Ctrl-C
 	// cancels. Tests use it to simulate Ctrl-C.
 	Ctx context.Context
+
+	// forceEditor makes chat use the line editor on Stdin as if it were a
+	// terminal in raw mode, so tests can type keys at it.
+	forceEditor bool
 }
 
 // command is one sub-command, such as "version".
@@ -54,9 +58,10 @@ type command struct {
 }
 
 // commands returns every sub-command, in the order help lists them.
-// Later roadmap days add chat and serve here.
+// Later roadmap days add serve here.
 func commands() []command {
 	return []command{
+		{name: "chat", summary: "Chat with Claude in this window (the default)", run: runChat},
 		{name: "ask", summary: "Ask Claude one question and print the reply", run: runAsk},
 		{name: "setup", summary: "Save your Anthropic API key and settings", run: runSetup},
 		{name: "models", summary: "List the Claude models and choose one", run: runModels},
@@ -82,9 +87,7 @@ func RunEnv(env Env) int {
 	}
 	args, stderr := env.Args, env.Stderr
 	if len(args) == 0 {
-		// Interactive chat will become the default on Day 8. Until then
-		// running with no arguments shows help.
-		return runHelp(env)
+		return runChat(env) // plain "featherlight" starts a chat
 	}
 	name, rest := args[0], args[1:]
 	cmd, ok := lookup(name)
@@ -165,6 +168,7 @@ func runHelp(env Env) int {
 	fmt.Fprintln(w, "Featherlight — chat with Claude on old laptops, using your own Anthropic API key.")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Usage:")
+	fmt.Fprintln(w, "  featherlight                       start a chat")
 	fmt.Fprintln(w, "  featherlight <command> [arguments]")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Commands:")
@@ -182,7 +186,8 @@ func runHelp(env Env) int {
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Getting started:")
 	fmt.Fprintln(w, "  featherlight setup                 save your Anthropic API key")
-	fmt.Fprintln(w, `  featherlight ask "your question"   ask Claude something`)
+	fmt.Fprintln(w, "  featherlight                       chat with Claude (type /quit to leave)")
+	fmt.Fprintln(w, `  featherlight ask "your question"   ask one question`)
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Add --help after a command for its options.")
 	fmt.Fprintln(w, "Project home: https://github.com/jaysmith202087/featherlight")

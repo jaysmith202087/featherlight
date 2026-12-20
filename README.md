@@ -7,8 +7,8 @@ using your own Anthropic API key.
 
 > **Status: first alpha, `v0.1.0-alpha` (Day 7 of a 60-day build).** You can
 > save your key, pick a model and ask one-shot questions from the terminal.
-> Interactive chat comes in v0.2 and the web page in v0.3; v1.0 is planned
-> for Day 60. Expect rough edges. Follow along in [PROGRESS.md](PROGRESS.md);
+> Interactive chat is in progress on `main` (Day 8) and ships in v0.2; the web
+> page comes in v0.3; v1.0 is planned for Day 60. Expect rough edges. Follow along in [PROGRESS.md](PROGRESS.md);
 > the full roadmap is in [PLAN.md](PLAN.md).
 
 ## What it will do
@@ -40,6 +40,10 @@ featherlight ask --model sonnet "Explain this error:" - < error.txt
 
 Replies stream in as they are written; Ctrl-C stops one early. Options and
 piping: [docs/ASK.md](docs/ASK.md).
+
+Building from `main`? Run `featherlight` with no arguments to chat: Claude
+remembers the conversation, arrow keys edit your line, Up brings back earlier
+messages, and `/quit` leaves. See [docs/CHAT.md](docs/CHAT.md).
 
 ## Your API key
 
