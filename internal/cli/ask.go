@@ -279,29 +279,32 @@ func sendAsk(env Env, client *api.Client, req api.MessageRequest, opt askOptions
 	ctx, stop := askContext(env)
 	defer stop()
 
-	out := &lineEndWriter{w: env.Stdout}
+	isTerm, width := replyTerminal(env)
+	out := newReplyWriter(env.Stdout, isTerm, width, 0)
+	out.start()
 	var resp *api.MessageResponse
 	var err error
 	if opt.noStream {
 		resp, err = client.CreateMessage(ctx, req)
 		if resp != nil {
-			io.WriteString(out, resp.Text())
+			out.WriteString(resp.Text())
 		}
 	} else {
-		resp, err = client.StreamMessage(ctx, req, func(s string) { io.WriteString(out, s) })
+		resp, err = client.StreamMessage(ctx, req, out.WriteString)
 	}
+	wrote := out.wrote()
 	out.finish()
 
 	if err != nil {
 		if ctx.Err() != nil && errors.Is(err, context.Canceled) {
-			if out.wrote {
+			if wrote {
 				fmt.Fprintln(env.Stderr, "(Stopped. The reply above is incomplete.)")
 			} else {
 				fmt.Fprintln(env.Stderr, "Stopped.")
 			}
 			return ExitInterrupted
 		}
-		if out.wrote {
+		if wrote {
 			fmt.Fprintln(env.Stderr, "(The reply above is incomplete.)")
 		}
 		fmt.Fprintln(env.Stderr, "featherlight:", api.Explain(err))

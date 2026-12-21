@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"sort"
 	"strings"
 	"time"
@@ -47,6 +48,23 @@ type Env struct {
 	// forceEditor makes chat use the line editor on Stdin as if it were a
 	// terminal in raw mode, so tests can type keys at it.
 	forceEditor bool
+	// forceTerminal makes replies print as on a terminal forceWidth
+	// columns wide (0: unknown width), so tests can check wrapping.
+	forceTerminal bool
+	forceWidth    int
+	// notifyInterrupt delivers Ctrl-C to c until the returned function is
+	// called. nil means the real signal (os/signal); tests send their own.
+	notifyInterrupt func(c chan<- os.Signal) (stop func())
+}
+
+// interrupts starts delivering Ctrl-C presses to c and returns the function
+// that stops it.
+func (env Env) interrupts(c chan<- os.Signal) func() {
+	if env.notifyInterrupt != nil {
+		return env.notifyInterrupt(c)
+	}
+	signal.Notify(c, os.Interrupt)
+	return func() { signal.Stop(c) }
 }
 
 // command is one sub-command, such as "version".

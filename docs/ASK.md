@@ -51,6 +51,10 @@ Options can go before or after the question.
   so `featherlight ask "..." > answer.txt` saves just the answer.
 - **Ctrl-C** stops a reply early. What arrived so far stays on screen and a
   note says it is incomplete.
+- On a terminal, `...` shows until the first words arrive, long lines are
+  wrapped at spaces to fit the window (code blocks are left alone), and
+  control characters are removed. Redirected to a file or pipe, the reply is
+  written exactly as received.
 - If the reply hit the length limit you'll see a note suggesting a larger
   `--max-tokens`.
 - Errors are explained in plain English: a wrong key, no credit, rate

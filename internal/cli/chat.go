@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/jaysmith202087/featherlight/internal/api"
@@ -31,6 +32,7 @@ func chatUsage(e io.Writer, fs *flag.FlagSet) {
 	fmt.Fprintln(e)
 	fmt.Fprintln(e, "Starts a conversation with Claude in this window. Type a message and press")
 	fmt.Fprintln(e, "Enter; Claude remembers everything said earlier in the conversation.")
+	fmt.Fprintln(e, "Press Ctrl-C to stop a reply early; the chat goes on.")
 	fmt.Fprintln(e, "Type /quit or press Ctrl-D (Ctrl-Z then Enter on Windows) to leave.")
 	fmt.Fprintln(e, "Nothing is saved when you leave.")
 	fmt.Fprintln(e)
@@ -169,6 +171,9 @@ func (c *chat) command(name string) bool {
 		} else if c.in.interactive {
 			fmt.Fprintln(out, "Use Left/Right to edit and Up/Down for earlier messages.")
 		}
+		if c.in.interactive {
+			fmt.Fprintln(out, "While Claude is replying, press Ctrl-C to stop the reply (the chat goes on).")
+		}
 		fmt.Fprintln(out)
 	default:
 		fmt.Fprintf(out, "Unknown command /%s. Type /help to see the commands.\n\n", name)
@@ -176,8 +181,12 @@ func (c *chat) command(name string) bool {
 	return false
 }
 
-// turn sends text with the conversation so far and prints the reply. A
-// reply that fails is not kept, and neither is the message that asked for
+// turn sends text with the conversation so far and prints the reply as it
+// streams in. Ctrl-C stops the reply and returns to the prompt: the part
+// already shown is kept in the conversation (so Claude knows what it said),
+// or, if nothing had arrived yet, the message is dropped.
+//
+// A reply that fails is not kept, and neither is the message that asked for
 // it, so the conversation stays valid; the message can be sent again from
 // the history (Up arrow).
 func (c *chat) turn(text string) {
@@ -189,17 +198,36 @@ func (c *chat) turn(text string) {
 		Messages:  append([]api.Message(nil), c.history...),
 		System:    c.system,
 	}
-	ctx := env.Ctx
-	if ctx == nil {
-		ctx = context.Background()
+	base := env.Ctx
+	if base == nil {
+		base = context.Background()
 	}
+	ctx, cancel := context.WithCancel(base)
+	defer cancel()
+
+	// While the reply streams, Ctrl-C cancels it instead of ending the
+	// program. (At the prompt Ctrl-C keeps its usual meaning.)
+	sigs := make(chan os.Signal, 1)
+	stopSigs := env.interrupts(sigs)
+	done := make(chan struct{})
+	go func() {
+		select {
+		case <-sigs:
+			cancel()
+		case <-done:
+		}
+	}()
 
 	io.WriteString(env.Stdout, replyLabel)
-	out := &lineEndWriter{w: env.Stdout}
-	resp, err := c.sess.client.StreamMessage(ctx, req, func(s string) { io.WriteString(out, s) })
-	if out.wrote {
-		out.finish()
-	} else {
+	isTerm, width := replyTerminal(env)
+	out := newReplyWriter(env.Stdout, isTerm, width, lineedit.StringWidth(replyLabel))
+	out.start()
+	resp, err := c.sess.client.StreamMessage(ctx, req, out.WriteString)
+	close(done)
+	stopSigs()
+	wrote := out.wrote()
+	out.finish()
+	if !wrote {
 		io.WriteString(env.Stdout, "\n") // end the label's line
 	}
 
@@ -207,9 +235,13 @@ func (c *chat) turn(text string) {
 	if resp != nil {
 		reply = resp.Text()
 	}
+	if err != nil && ctx.Err() != nil && errors.Is(err, context.Canceled) {
+		c.stopped(reply)
+		return
+	}
 	if err != nil {
 		c.history = c.history[:len(c.history)-1]
-		if out.wrote {
+		if wrote {
 			fmt.Fprintln(env.Stderr, "(The reply above is incomplete and won't be part of the conversation.)")
 		}
 		fmt.Fprintln(env.Stderr, "featherlight:", api.Explain(err))
@@ -232,6 +264,26 @@ func (c *chat) turn(text string) {
 		fmt.Fprintln(env.Stderr, "(Claude sent an empty reply, so this exchange won't be part of the conversation.)")
 	} else {
 		c.history = append(c.history, api.AssistantText(reply))
+	}
+	fmt.Fprintln(env.Stdout)
+}
+
+// stopped finishes a turn the user stopped with Ctrl-C; partial is the
+// reply text that had arrived.
+func (c *chat) stopped(partial string) {
+	env := c.env
+	// The API refuses an assistant turn that ends in white space.
+	partial = strings.TrimRightFunc(partial, unicode.IsSpace)
+	if partial != "" {
+		c.history = append(c.history, api.AssistantText(partial))
+		fmt.Fprintln(env.Stderr, "(Stopped. Claude will remember its reply up to here.)")
+	} else {
+		c.history = c.history[:len(c.history)-1]
+		if c.in.interactive {
+			fmt.Fprintln(env.Stderr, "(Stopped before Claude replied. Press Up to get your message back.)")
+		} else {
+			fmt.Fprintln(env.Stderr, "(Stopped before Claude replied.)")
+		}
 	}
 	fmt.Fprintln(env.Stdout)
 }
