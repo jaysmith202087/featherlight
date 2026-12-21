@@ -45,6 +45,13 @@ type fakeAPI struct {
 	// block, when set, makes a streamed reply send its first event and then
 	// wait until the request is cancelled (to test Ctrl-C).
 	block bool
+	// blockMessages and blockStart make only the next N streamed replies
+	// hang: after the first text (blockMessages) or before any event
+	// (blockStart). blocked, when not nil, gets a value each time a reply
+	// starts hanging.
+	blockMessages int
+	blockStart    int
+	blocked       chan struct{}
 }
 
 func newFakeAPI(t *testing.T) *fakeAPI {
@@ -150,6 +157,15 @@ func (f *fakeAPI) serveMessage(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	f.bodies = append(f.bodies, body)
 	stream, message, block := f.stream, f.message, f.block
+	early := false
+	if req.Stream && f.blockStart > 0 {
+		f.blockStart--
+		early = true
+	} else if req.Stream && f.blockMessages > 0 {
+		f.blockMessages--
+		block = true
+	}
+	blocked := f.blocked
 	f.mu.Unlock()
 	if !req.Stream {
 		if message == "" {
@@ -164,12 +180,17 @@ func (f *fakeAPI) serveMessage(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/event-stream")
 	data := f.fixture(stream)
-	if block {
-		// Send events up to the first text delta, then hang.
-		i := strings.Index(string(data), "event: content_block_delta")
-		j := strings.Index(string(data[i:]), "\n\n")
-		w.Write(data[:i+j+2])
+	if block || early {
+		// Send events up to the first text delta (or none), then hang.
+		if !early {
+			i := strings.Index(string(data), "event: content_block_delta")
+			j := strings.Index(string(data[i:]), "\n\n")
+			w.Write(data[:i+j+2])
+		}
 		w.(http.Flusher).Flush()
+		if blocked != nil {
+			blocked <- struct{}{}
+		}
 		<-r.Context().Done()
 		return
 	}

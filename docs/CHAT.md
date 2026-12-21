@@ -20,6 +20,29 @@ Bye!
 Nothing is saved when you leave. (Saving and resuming chats is coming in a
 later version.)
 
+## Replies
+
+Replies appear word by word as Claude writes them. While you wait for the
+first word, `...` is shown.
+
+**Press Ctrl-C to stop a reply.** The chat goes on: you get the `You:`
+prompt back straight away. The part of the reply you already saw stays in
+the conversation, so Claude knows what it said and you can ask it to go on,
+to try again, or to change direction. If you press Ctrl-C before any of the
+reply has arrived, your message is dropped as well; press Up to get it back.
+At the prompt, Ctrl-C keeps its usual meaning (clear the line, or leave on
+an empty line).
+
+On a terminal, long lines are wrapped at spaces to fit the window, so words
+aren't split across lines. Indented lines and list items (`- item`,
+`1. item`) wrap with a hanging indent. Lines inside ``` code blocks are
+never wrapped, so code you copy out stays as Claude wrote it. When output
+goes to a pipe or a file, the text is passed on exactly as received.
+
+For safety, control characters in a reply (the escape codes that can move
+the cursor, change the window title or send commands to some terminals) are
+removed before the reply is shown on a terminal.
+
 ## Options
 
 | Option | What it does |
@@ -55,7 +78,7 @@ On Linux and macOS, Featherlight has its own line editor:
 | Ctrl-T | Swap the two characters around the cursor |
 | Up / Down (Ctrl-P / Ctrl-N) | Earlier messages you typed in this chat |
 | Ctrl-L | Clear the screen |
-| Ctrl-C | Clear the line; on an empty line, leave |
+| Ctrl-C | Clear the line; on an empty line, leave (while Claude is replying: stop the reply) |
 | Ctrl-D | Leave (on an empty line) |
 
 Lines longer than the window scroll sideways while you type and are shown in
@@ -91,8 +114,10 @@ For a single question, `featherlight ask` (see [ASK.md](ASK.md)) is simpler.
 
 - Pasting several lines sends each line as its own message. A multi-line
   paste mode is planned (`/attach` and paste mode, v0.2).
-- Ctrl-C while Claude is replying ends the program rather than just the reply;
-  stopping a single reply is the next item on the roadmap.
+- On Linux and macOS the terminal shows `^C` where you pressed Ctrl-C during
+  a reply. That's the terminal's own echo; nothing is wrong.
+- On Windows the window width isn't detected yet, so the console's own
+  wrapping is used (Windows console support is the next roadmap item).
 - Very long conversations aren't trimmed yet, so they cost more with every
   turn and can eventually hit the model's limit. Trimming and prompt caching
   are planned for v0.2.

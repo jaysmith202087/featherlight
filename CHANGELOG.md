@@ -22,6 +22,14 @@ All notable changes to Featherlight are listed here. The format follows
   the console's own line editing (which works on Windows 7) is used.
 - `internal/term`: raw mode (`MakeRaw`) and terminal width (`Width`) for
   Linux and macOS.
+- Ctrl-C while Claude is replying in a chat stops just that reply and brings
+  the prompt back. The part already shown stays in the conversation; if
+  nothing had arrived, the message is dropped and Up brings it back.
+- Replies on a terminal (chat and `ask`) are wrapped at spaces to the window
+  width, with hanging indents for lists and indented lines; ``` code blocks
+  are never wrapped. `...` shows until the first words arrive. Control
+  characters (terminal escape codes) in a reply are removed before it is
+  shown on a terminal. Pipes and files still get the exact text.
 
 ### Changed
 

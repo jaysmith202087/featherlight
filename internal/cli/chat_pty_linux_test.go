@@ -110,3 +110,54 @@ func TestChatOnRealTerminal(t *testing.T) {
 		t.Errorf("output: %q", out.String())
 	}
 }
+
+// TestChatRealCtrlCStopsReply sends a real SIGINT (what Ctrl-C sends) while
+// a reply is streaming on a pseudo-terminal: the reply must stop, the
+// program must keep running, and the next prompt must work.
+func TestChatRealCtrlCStopsReply(t *testing.T) {
+	m, slave := openPTY(t)
+	if lflag(t, slave)&syscall.ICANON == 0 {
+		t.Skip("pty doesn't start in canonical mode")
+	}
+	s := newAskEnv(t)
+	s.api.blockMessages = 1
+	s.api.blocked = make(chan struct{}, 1)
+	var out, errb lockedBuffer
+	done := make(chan int, 1)
+	go func() {
+		done <- RunEnv(Env{
+			Stdin: slave, Stdout: &out, Stderr: &errb,
+			Getenv:    func(k string) string { return s.env[k] },
+			NewClient: s.api.client,
+			Now:       func() time.Time { return testNow },
+		})
+	}()
+	raw := func() bool { return lflag(t, slave)&syscall.ICANON == 0 }
+	waitUntil(t, "raw mode at the first prompt", raw)
+	m.Write([]byte("Long story please\r"))
+	select {
+	case <-s.api.blocked:
+	case <-time.After(5 * time.Second):
+		t.Fatal("reply never started")
+	}
+	waitUntil(t, "the first words of the reply", func() bool { return strings.HasSuffix(out.String(), replyLabel+"Hello") })
+	// The reply is streaming, so Featherlight is listening for Ctrl-C.
+	if err := syscall.Kill(os.Getpid(), syscall.SIGINT); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, "the stop note", func() bool { return strings.Contains(errb.String(), "Stopped.") })
+	waitUntil(t, "raw mode at the next prompt", raw)
+	m.Write([]byte("Thanks\r"))
+	waitUntil(t, "the second reply", func() bool { return s.api.messageCount() == 2 })
+	waitUntil(t, "raw mode after the second reply", raw)
+	m.Write([]byte{4})
+	select {
+	case code := <-done:
+		if code != ExitOK {
+			t.Fatalf("exit %d, stderr %q", code, errb.String())
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("chat didn't end after Ctrl-D")
+	}
+	equalTurns(t, turns(t, s, 1), "user: Long story please", "assistant: Hello", "user: Thanks")
+}

@@ -43,7 +43,8 @@ piping: [docs/ASK.md](docs/ASK.md).
 
 Building from `main`? Run `featherlight` with no arguments to chat: Claude
 remembers the conversation, arrow keys edit your line, Up brings back earlier
-messages, and `/quit` leaves. See [docs/CHAT.md](docs/CHAT.md).
+messages, Ctrl-C stops a reply without leaving, and `/quit` leaves. See
+[docs/CHAT.md](docs/CHAT.md).
 
 ## Your API key
 
