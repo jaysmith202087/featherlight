@@ -76,7 +76,7 @@ func TestSetupWizardSavesKey(t *testing.T) {
 	if got := s.savedKey(t); got != key1 {
 		t.Errorf("saved %q", got)
 	}
-	for _, want := range []string{s.dir, "console.anthropic.com", "sk-ant-…1111", "all set"} {
+	for _, want := range []string{s.dir, "console.anthropic.com", "sk-ant-...1111", "all set"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output missing %q:\n%s", want, out)
 		}
@@ -214,7 +214,7 @@ func TestSetupShow(t *testing.T) {
 	}
 	s.run(key1+"\n", "--key-stdin")
 	code, out, errOut := s.run("", "--show")
-	if code != ExitOK || !strings.Contains(out, "sk-ant-…1111") || !strings.Contains(out, "saved key file") {
+	if code != ExitOK || !strings.Contains(out, "sk-ant-...1111") || !strings.Contains(out, "saved key file") {
 		t.Fatalf("show: %d\n%s", code, out)
 	}
 	if !strings.Contains(out, "1024 tokens") || !strings.Contains(out, "default") {
@@ -224,7 +224,7 @@ func TestSetupShow(t *testing.T) {
 
 	s.env[config.EnvAPIKey] = key2
 	_, out, errOut = s.run("", "--show")
-	if !strings.Contains(out, "sk-ant-…2222") || !strings.Contains(out, "is not used while") {
+	if !strings.Contains(out, "sk-ant-...2222") || !strings.Contains(out, "is not used while") {
 		t.Errorf("env show:\n%s", out)
 	}
 	noLeak(t, out, errOut)

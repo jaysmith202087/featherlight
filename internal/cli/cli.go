@@ -52,6 +52,10 @@ type Env struct {
 	// columns wide (0: unknown width), so tests can check wrapping.
 	forceTerminal bool
 	forceWidth    int
+	// forceConsole, when set, is used for stdout and stderr instead of
+	// looking at the real terminal, so tests can check colors and the
+	// character fallback.
+	forceConsole *console
 	// notifyInterrupt delivers Ctrl-C to c until the returned function is
 	// called. nil means the real signal (os/signal); tests send their own.
 	notifyInterrupt func(c chan<- os.Signal) (stop func())
@@ -183,7 +187,7 @@ func min3(a, b, c int) int {
 
 func runHelp(env Env) int {
 	w := env.Stdout
-	fmt.Fprintln(w, "Featherlight — chat with Claude on old laptops, using your own Anthropic API key.")
+	fmt.Fprintln(w, "Featherlight - chat with Claude on old laptops, using your own Anthropic API key.")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Usage:")
 	fmt.Fprintln(w, "  featherlight                       start a chat")

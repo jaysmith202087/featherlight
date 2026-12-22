@@ -61,3 +61,21 @@ func TestMakeRawRefusesNonTerminals(t *testing.T) {
 		t.Error("Width of a pipe isn't 0")
 	}
 }
+
+func TestEnableANSIRefusesNonTerminals(t *testing.T) {
+	if _, err := EnableANSI(nil); !errors.Is(err, ErrNotTerminal) {
+		t.Errorf("EnableANSI(nil) err = %v", err)
+	}
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	defer w.Close()
+	if _, err := EnableANSI(w); err == nil {
+		t.Error("EnableANSI on a pipe succeeded")
+	}
+	if CanShow(nil) != nil || CanShow(w) != nil {
+		t.Error("CanShow of a non-terminal should be nil")
+	}
+}

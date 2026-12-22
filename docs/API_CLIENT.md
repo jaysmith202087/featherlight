@@ -111,7 +111,7 @@ with backoff on top of it.
 ## Keeping the key safe
 
 - The key is sent only in the `x-api-key` header.
-- `Client` prints as `sk-ant-…ABCD` with `%v`, `%+v` and `%#v`.
+- `Client` prints as `sk-ant-...ABCD` with `%v`, `%+v` and `%#v`.
 - Transport errors are scrubbed in case anything echoes the key back.
 - Tests use a fake key and fail if it appears in any error or message.
 

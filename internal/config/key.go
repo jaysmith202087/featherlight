@@ -46,7 +46,7 @@ func (k Key) Value() string { return k.value }
 // IsSet reports whether there is a key.
 func (k Key) IsSet() bool { return k.value != "" }
 
-// Masked returns a form that is safe to show, like "sk-ant-…WXYZ".
+// Masked returns a form that is safe to show, like "sk-ant-...WXYZ".
 func (k Key) Masked() string { return api.MaskKey(k.value) }
 
 // String returns the masked key.

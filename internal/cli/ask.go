@@ -9,12 +9,12 @@ import (
 	"os"
 	"os/signal"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/jaysmith202087/featherlight/internal/api"
 	"github.com/jaysmith202087/featherlight/internal/config"
 	"github.com/jaysmith202087/featherlight/internal/models"
 	"github.com/jaysmith202087/featherlight/internal/term"
+	"github.com/jaysmith202087/featherlight/internal/textin"
 )
 
 // MaxAskInput caps how much piped text 'ask' reads, so a mistaken pipe (a
@@ -94,7 +94,8 @@ func runAsk(env Env) int {
 		Messages:  []api.Message{api.UserText(question)},
 		System:    strings.TrimSpace(opt.system),
 	}
-	return sendAsk(env, sess.client, req, opt)
+	defer sess.close()
+	return sendAsk(env, sess, req, opt)
 }
 
 // session is what a command needs to talk to Claude: a client with the
@@ -103,6 +104,15 @@ type session struct {
 	client    *api.Client
 	model     string
 	maxTokens int
+	out, errc console // how to print to stdout and stderr
+	restore   func()  // undoes console changes; never nil after openSession
+}
+
+// close puts the console back as it was.
+func (s session) close() {
+	if s.restore != nil {
+		s.restore()
+	}
 }
 
 // openSession reads the key and settings and picks the model (--model, else
@@ -140,7 +150,14 @@ func openSession(env Env, flagModel string, flagMaxTokens int) (session, int) {
 	if maxTokens <= 0 {
 		maxTokens = config.DefaultMaxTokens
 	}
-	return session{client: env.newClient(key.Value()), model: model, maxTokens: maxTokens}, ExitOK
+	choice := chooseColor(env.Getenv, cfg.Color)
+	out, undoOut := openConsole(env, env.Stdout, choice)
+	errc, undoErr := openConsole(env, env.Stderr, choice)
+	return session{
+		client: env.newClient(key.Value()), model: model, maxTokens: maxTokens,
+		out: out, errc: errc,
+		restore: func() { undoErr(); undoOut() },
+	}, ExitOK
 }
 
 // parseInterspersed parses flags that may come before or after the words of
@@ -196,11 +213,15 @@ func askQuestion(env Env, words []string) (string, int) {
 			fmt.Fprintln(env.Stderr, "featherlight:", err)
 			return "", ExitError
 		}
-		if !utf8.ValidString(piped) {
-			fmt.Fprintln(env.Stderr, "featherlight: the piped input isn't text (or isn't UTF-8). Save it as UTF-8 text and try again.")
+		text, enc, err := textin.Decode([]byte(piped))
+		if err != nil {
+			fmt.Fprintln(env.Stderr, "featherlight: the piped input can't be sent:", err)
 			return "", ExitError
 		}
-		piped = strings.TrimSpace(strings.TrimPrefix(piped, "\uFEFF"))
+		if enc != textin.UTF8 && strings.TrimSpace(text) != "" {
+			fmt.Fprintf(env.Stderr, "(The piped text isn't UTF-8; it was read as %s.)\n", enc)
+		}
+		piped = strings.TrimSpace(text)
 		switch {
 		case piped == "":
 		case question == "":
@@ -275,12 +296,14 @@ func askContext(env Env) (context.Context, context.CancelFunc) {
 }
 
 // sendAsk sends the request and prints the reply.
-func sendAsk(env Env, client *api.Client, req api.MessageRequest, opt askOptions) int {
+func sendAsk(env Env, sess session, req api.MessageRequest, opt askOptions) int {
+	client := sess.client
 	ctx, stop := askContext(env)
 	defer stop()
 
 	isTerm, width := replyTerminal(env)
 	out := newReplyWriter(env.Stdout, isTerm, width, 0)
+	out.canShow = sess.out.canShow
 	out.start()
 	var resp *api.MessageResponse
 	var err error
@@ -307,7 +330,7 @@ func sendAsk(env Env, client *api.Client, req api.MessageRequest, opt askOptions
 		if wrote {
 			fmt.Fprintln(env.Stderr, "(The reply above is incomplete.)")
 		}
-		fmt.Fprintln(env.Stderr, "featherlight:", api.Explain(err))
+		fmt.Fprintln(env.Stderr, sess.errc.paint(sgrError, "featherlight: "+api.Explain(err)))
 		var ae *api.APIError
 		if errors.As(err, &ae) && (ae.StatusCode == 404 || ae.Type == "not_found_error") {
 			fmt.Fprintf(env.Stderr, "Model used: %s. Run 'featherlight models --refresh' to see the current list.\n", req.Model)

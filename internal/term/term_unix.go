@@ -71,3 +71,12 @@ func width(fd uintptr) int {
 	}
 	return int(ws.Col)
 }
+
+func enableANSI(fd uintptr) (func(), error) {
+	if !isTerminal(fd) {
+		return nil, ErrNotTerminal
+	}
+	return func() {}, nil
+}
+
+func canShow(fd uintptr) func(rune) bool { return nil }

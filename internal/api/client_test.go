@@ -442,13 +442,13 @@ func TestHumanDuration(t *testing.T) {
 }
 
 func TestMaskKeyAndClientString(t *testing.T) {
-	if got := MaskKey(testKey); got != "sk-ant-…ABCD" {
+	if got := MaskKey(testKey); got != "sk-ant-...ABCD" {
 		t.Errorf("MaskKey = %q", got)
 	}
 	if MaskKey("") != "(none)" || MaskKey("short") != "(hidden)" {
 		t.Error("short/empty keys must be fully hidden")
 	}
-	if got := MaskKey("xxxxxxxxxxxxxxxxWXYZ"); got != "…WXYZ" {
+	if got := MaskKey("xxxxxxxxxxxxxxxxWXYZ"); got != "...WXYZ" {
 		t.Errorf("MaskKey = %q", got)
 	}
 	c := New(testKey, "ua")

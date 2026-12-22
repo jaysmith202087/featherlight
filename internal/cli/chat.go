@@ -10,11 +10,11 @@ import (
 	"os"
 	"strings"
 	"unicode"
-	"unicode/utf8"
 
 	"github.com/jaysmith202087/featherlight/internal/api"
 	"github.com/jaysmith202087/featherlight/internal/lineedit"
 	"github.com/jaysmith202087/featherlight/internal/term"
+	"github.com/jaysmith202087/featherlight/internal/textin"
 )
 
 // chatPrompt is shown before each line the user types.
@@ -68,6 +68,7 @@ func runChat(env Env) int {
 	if code != ExitOK {
 		return code
 	}
+	defer sess.close()
 	c := &chat{
 		env:    env,
 		sess:   sess,
@@ -84,6 +85,9 @@ type chat struct {
 	system  string
 	in      *chatInput
 	history []api.Message // alternating user / assistant turns
+	// notedEncoding is set once the user has been told that their input
+	// wasn't UTF-8 and how it was read.
+	notedEncoding bool
 }
 
 func (c *chat) run() int {
@@ -91,8 +95,9 @@ func (c *chat) run() int {
 	if c.in.interactive {
 		fmt.Fprintf(out, "Featherlight chat with %s. Type /help for help, /quit to leave.\n\n", c.sess.model)
 	}
+	prompt := c.sess.out.paint(sgrYou, strings.TrimSpace(chatPrompt)) + " "
 	for {
-		line, err := c.in.read(chatPrompt)
+		line, err := c.in.read(prompt)
 		switch {
 		case errors.Is(err, lineedit.ErrInterrupted):
 			if strings.TrimSpace(line) == "" {
@@ -105,12 +110,12 @@ func (c *chat) run() int {
 			fmt.Fprintln(c.env.Stderr, "featherlight:", err)
 			return ExitError
 		}
-		text := strings.TrimSpace(strings.TrimPrefix(line, "\uFEFF"))
-		if text == "" {
+		text, ok := c.decode(line)
+		if !ok {
 			continue
 		}
-		if !utf8.ValidString(text) {
-			fmt.Fprintln(c.env.Stderr, "featherlight: that message isn't valid text (UTF-8), so it wasn't sent.")
+		text = strings.TrimSpace(strings.TrimPrefix(text, "\uFEFF"))
+		if text == "" {
 			continue
 		}
 		c.in.history.Add(line)
@@ -122,6 +127,23 @@ func (c *chat) run() int {
 		}
 		c.turn(text)
 	}
+}
+
+// decode returns a typed or piped line as UTF-8. Lines that aren't UTF-8
+// (a file saved as "ANSI" by an old Windows program, or a terminal set to an
+// old character set) are read in the legacy code page, and the user is told
+// once. Binary data is refused.
+func (c *chat) decode(line string) (string, bool) {
+	text, enc, err := textin.Decode([]byte(line))
+	if err != nil {
+		fmt.Fprintln(c.env.Stderr, c.sess.errc.paint(sgrError, "featherlight: that message wasn't sent: "+err.Error()))
+		return "", false
+	}
+	if enc != textin.UTF8 && !c.notedEncoding {
+		c.notedEncoding = true
+		fmt.Fprintf(c.env.Stderr, "(Your text isn't UTF-8; it was read as %s.)\n", enc)
+	}
+	return text, true
 }
 
 func (c *chat) bye() int {
@@ -218,9 +240,10 @@ func (c *chat) turn(text string) {
 		}
 	}()
 
-	io.WriteString(env.Stdout, replyLabel)
+	io.WriteString(env.Stdout, c.sess.out.paint(sgrClaude, strings.TrimSpace(replyLabel))+" ")
 	isTerm, width := replyTerminal(env)
 	out := newReplyWriter(env.Stdout, isTerm, width, lineedit.StringWidth(replyLabel))
+	out.canShow = c.sess.out.canShow
 	out.start()
 	resp, err := c.sess.client.StreamMessage(ctx, req, out.WriteString)
 	close(done)
@@ -244,7 +267,7 @@ func (c *chat) turn(text string) {
 		if wrote {
 			fmt.Fprintln(env.Stderr, "(The reply above is incomplete and won't be part of the conversation.)")
 		}
-		fmt.Fprintln(env.Stderr, "featherlight:", api.Explain(err))
+		fmt.Fprintln(env.Stderr, c.sess.errc.paint(sgrError, "featherlight: "+api.Explain(err)))
 		var ae *api.APIError
 		if errors.As(err, &ae) && (ae.StatusCode == 404 || ae.Type == "not_found_error") {
 			fmt.Fprintf(env.Stderr, "Model used: %s. Leave the chat and run 'featherlight models --refresh' to see the current list.\n", req.Model)
@@ -302,8 +325,14 @@ type chatInput struct {
 }
 
 func newChatInput(env Env) *chatInput {
-	ci := &chatInput{in: bufio.NewReader(env.Stdin), out: env.Stdout, history: &lineedit.History{}}
+	ci := &chatInput{out: env.Stdout, history: &lineedit.History{}}
 	f, isFile := env.Stdin.(*os.File)
+	if isFile && term.IsTerminal(f) || env.forceEditor {
+		ci.in = bufio.NewReader(env.Stdin)
+	} else {
+		// Piped or redirected input may be a UTF-16 file (PowerShell 5).
+		ci.in = bufio.NewReader(textin.NewReader(env.Stdin))
+	}
 	switch {
 	case env.forceEditor:
 		// Tests: drive the editor with scripted keys, no real terminal.

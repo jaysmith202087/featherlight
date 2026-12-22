@@ -157,3 +157,15 @@ func TestWidthOnPTY(t *testing.T) {
 		t.Errorf("Width(nil) = %d", got)
 	}
 }
+
+func TestEnableANSIOnPTY(t *testing.T) {
+	_, s := openPTY(t)
+	restore, err := EnableANSI(s)
+	if err != nil {
+		t.Fatalf("EnableANSI on a pty: %v", err)
+	}
+	restore()
+	if CanShow(s) != nil {
+		t.Error("CanShow on a Unix terminal should be nil (everything drawable)")
+	}
+}

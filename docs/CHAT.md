@@ -89,6 +89,9 @@ On Windows the console's own line editing is used: Left/Right, Home/End,
 Up/Down and F7 (a list of earlier lines) all work, including on Windows 7.
 Press Ctrl-Z and then Enter to leave.
 
+Colors, characters the Windows 7 console can't draw, and text in old
+encodings: see [TERMINAL.md](TERMINAL.md).
+
 ## When something goes wrong
 
 If a reply fails (no connection, Anthropic overloaded, and so on) the error is
@@ -116,8 +119,6 @@ For a single question, `featherlight ask` (see [ASK.md](ASK.md)) is simpler.
   paste mode is planned (`/attach` and paste mode, v0.2).
 - On Linux and macOS the terminal shows `^C` where you pressed Ctrl-C during
   a reply. That's the terminal's own echo; nothing is wrong.
-- On Windows the window width isn't detected yet, so the console's own
-  wrapping is used (Windows console support is the next roadmap item).
 - Very long conversations aren't trimmed yet, so they cost more with every
   turn and can eventually hit the model's limit. Trimming and prompt caching
   are planned for v0.2.

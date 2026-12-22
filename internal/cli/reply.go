@@ -53,6 +53,12 @@ type replyWriter struct {
 	firstWord string // the first word of the current line
 	hang      int    // indent for wrapped continuation lines
 	inCode    bool   // inside a ``` fenced block
+
+	// canShow reports which characters the terminal can draw (nil: all).
+	// Others are replaced with a plain-text look-alike (see fallbackText),
+	// so a Windows 7 console with a raster font shows "--" instead of "?"
+	// for a dash and "e" for an "ě" its code page lacks.
+	canShow func(rune) bool
 }
 
 // newReplyWriter returns a writer for a reply printed to w, starting at
@@ -110,6 +116,12 @@ func (r *replyWriter) WriteString(s string) {
 		return
 	}
 	for _, c := range s {
+		if r.canShow != nil && c >= 0x80 && !r.canShow(c) {
+			for _, f := range fallbackText(c) {
+				r.rune(f)
+			}
+			continue
+		}
 		r.rune(c)
 	}
 }
