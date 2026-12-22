@@ -9,3 +9,7 @@ func echoOff(fd uintptr) (func(), error) { return nil, ErrUnsupported }
 func makeRaw(fd uintptr) (func(), error) { return nil, ErrUnsupported }
 
 func width(fd uintptr) int { return 0 }
+
+func enableANSI(fd uintptr) (func(), error) { return nil, ErrUnsupported }
+
+func canShow(fd uintptr) func(rune) bool { return nil }

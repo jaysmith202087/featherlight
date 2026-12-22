@@ -106,6 +106,27 @@ func StringWidth(s string) int {
 	return w
 }
 
+// VisibleWidth is StringWidth for text that may contain terminal color
+// codes (CSI sequences such as "\x1b[1;32m"): the codes take no columns.
+// The line editor uses it for prompts, which may be colored.
+func VisibleWidth(s string) int {
+	w := 0
+	rs := []rune(s)
+	for i := 0; i < len(rs); i++ {
+		if rs[i] == 0x1b && i+1 < len(rs) && rs[i+1] == '[' {
+			// Skip parameters and intermediates up to the final byte
+			// (0x40-0x7E).
+			i += 2
+			for i < len(rs) && (rs[i] < 0x40 || rs[i] > 0x7e) {
+				i++
+			}
+			continue
+		}
+		w += RuneWidth(rs[i])
+	}
+	return w
+}
+
 func runesWidth(rs []rune) int {
 	w := 0
 	for _, r := range rs {

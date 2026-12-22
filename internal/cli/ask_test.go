@@ -201,7 +201,7 @@ func TestAskInputProblems(t *testing.T) {
 	}{
 		{"empty", "  \n", nil, ExitUsage, "question is empty"},
 		{"too large", strings.Repeat("a", MaxAskInput+1), []string{"-"}, ExitError, "larger than 1024 KB"},
-		{"not text", "\xff\xfe\x00bin", []string{"-"}, ExitError, "isn't text"},
+		{"not text", "\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR", []string{"-"}, ExitError, "isn't text"},
 		{"bad max tokens", "", []string{"--max-tokens", "-5", "hi"}, ExitUsage, "--max-tokens"},
 		{"huge max tokens", "", []string{"--max-tokens", "9999999", "hi"}, ExitUsage, "--max-tokens"},
 		{"unknown flag", "", []string{"--colour", "hi"}, ExitUsage, "flag provided but not defined"},

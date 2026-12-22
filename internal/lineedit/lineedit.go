@@ -83,7 +83,7 @@ type state struct {
 // its ending. Ctrl-C returns the text so far and ErrInterrupted; Ctrl-D on an
 // empty line (or the end of input) returns io.EOF.
 func (e *Editor) ReadLine(prompt string) (string, error) {
-	s := &state{prompt: prompt, pw: StringWidth(prompt)}
+	s := &state{prompt: prompt, pw: VisibleWidth(prompt)}
 	var hist *historyCursor
 	if e.History != nil {
 		hist = e.History.cursor()

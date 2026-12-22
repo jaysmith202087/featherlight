@@ -44,7 +44,9 @@ piping: [docs/ASK.md](docs/ASK.md).
 Building from `main`? Run `featherlight` with no arguments to chat: Claude
 remembers the conversation, arrow keys edit your line, Up brings back earlier
 messages, Ctrl-C stops a reply without leaving, and `/quit` leaves. See
-[docs/CHAT.md](docs/CHAT.md).
+[docs/CHAT.md](docs/CHAT.md). Colors show where the console supports them
+(plain text on the Windows 7 console), and characters the console can't
+draw are shown as look-alikes: [docs/TERMINAL.md](docs/TERMINAL.md).
 
 ## Your API key
 

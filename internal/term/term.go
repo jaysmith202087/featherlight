@@ -80,3 +80,28 @@ func Width(f *os.File) int {
 	}
 	return width(f.Fd())
 }
+
+// EnableANSI makes f act on ANSI escape sequences (used for colors) and
+// returns a function that undoes the change. Terminals on Linux and macOS
+// always do, so nothing changes there. On Windows 10 and later it turns on
+// the console's escape-sequence processing; on Windows 7 and 8, whose
+// console can't do this, it returns ErrUnsupported and Featherlight prints
+// plain text. It returns ErrNotTerminal if f isn't a terminal.
+func EnableANSI(f *os.File) (restore func(), err error) {
+	if f == nil {
+		return nil, ErrNotTerminal
+	}
+	return enableANSI(f.Fd())
+}
+
+// CanShow returns a function reporting whether the terminal f can draw a
+// character, or nil if it is assumed to draw every character (terminals on
+// Linux and macOS). On Windows, the classic console can't draw characters
+// beyond the Basic Multilingual Plane (most emoji), and with a raster font
+// (the Windows 7 default) only those in the console's code page.
+func CanShow(f *os.File) func(rune) bool {
+	if f == nil {
+		return nil
+	}
+	return canShow(f.Fd())
+}

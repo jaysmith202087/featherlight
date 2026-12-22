@@ -21,7 +21,7 @@ Other forms:
 
 | Command | What it does |
 |---|---|
-| `featherlight setup --show` | Show the settings folder, the key in use (masked, like `sk-ant-…WXYZ`) and where it came from, and the current settings. |
+| `featherlight setup --show` | Show the settings folder, the key in use (masked, like `sk-ant-...WXYZ`) and where it came from, and the current settings. |
 | `featherlight setup --key-stdin` | Save a key read from standard input, with no questions. For scripts and installers: `featherlight setup --key-stdin < key.txt`. |
 | `featherlight setup --forget-key` | Delete the saved key. |
 
@@ -43,7 +43,8 @@ The folder holds:
 
 - `config.json` — settings, safe to share in a bug report (it never contains
   the key). Fields: `version`, `model` (empty means Featherlight's default),
-  `max_tokens` (the longest reply to ask for; default 1024). If the file gets
+  `max_tokens` (the longest reply to ask for; default 1024), `color`
+  (`auto`, `always` or `never`; see [TERMINAL.md](TERMINAL.md)). If the file gets
   damaged, `featherlight setup` moves it to `config.json.broken` and writes
   fresh defaults.
 - `api-key` — the key, on one line. Only the first line is used, so a note

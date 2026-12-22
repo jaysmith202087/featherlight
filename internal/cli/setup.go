@@ -131,6 +131,7 @@ func setupShow(env Env, store *config.Store) int {
 	}
 	fmt.Fprintf(w, "Model:           %s\n", model)
 	fmt.Fprintf(w, "Longest reply:   %d tokens\n", cfg.MaxTokens)
+	fmt.Fprintf(w, "Colors:          %s\n", describeColors(env, chooseColor(env.Getenv, cfg.Color)))
 	return code
 }
 

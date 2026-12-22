@@ -217,13 +217,13 @@ func snippet(b []byte) string {
 	const n = 200
 	s := strings.TrimSpace(string(b))
 	if len(s) > n {
-		s = s[:n] + "…"
+		s = s[:n] + "..."
 	}
 	return s
 }
 
 // MaskKey returns a form of an API key that is safe to show: the prefix and
-// the last four characters, e.g. "sk-ant-…WXYZ". Short or empty keys are
+// the last four characters, e.g. "sk-ant-...WXYZ". Short or empty keys are
 // fully hidden.
 func MaskKey(key string) string {
 	key = strings.TrimSpace(key)
@@ -237,5 +237,5 @@ func MaskKey(key string) string {
 	if strings.HasPrefix(key, "sk-ant-") {
 		prefix = "sk-ant-"
 	}
-	return prefix + "…" + key[len(key)-4:]
+	return prefix + "..." + key[len(key)-4:]
 }

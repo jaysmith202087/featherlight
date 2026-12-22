@@ -354,3 +354,27 @@ func TestRuneWidth(t *testing.T) {
 		}
 	}
 }
+
+func TestColoredPromptTakesItsVisibleWidth(t *testing.T) {
+	if got := VisibleWidth("\x1b[1;32mYou:\x1b[0m "); got != 5 {
+		t.Errorf("VisibleWidth of a colored prompt = %d, want 5", got)
+	}
+	if got := VisibleWidth("日\x1b[mx"); got != 3 {
+		t.Errorf("VisibleWidth = %d, want 3", got)
+	}
+	// A colored prompt must scroll a long line exactly like a plain one.
+	long := "abcdefghijklmnopqrstuvwxyz"
+	e, out := newEditor("", 20, nil)
+	e.In = bufio.NewReader(stopReader{strings.NewReader(long)})
+	if _, err := e.ReadLine("\x1b[32m> \x1b[0m"); !errors.Is(err, errStop) {
+		t.Fatalf("ReadLine err %v", err)
+	}
+	text, col := lastFrame(t, out.String())
+	text = strings.NewReplacer("\x1b[32m", "", "\x1b[0m", "").Replace(text)
+	if text != "> jklmnopqrstuvwxyz" || col != 19 {
+		t.Errorf("colored prompt frame %q col %d", text, col)
+	}
+	if !strings.Contains(out.String(), "\x1b[32m> \x1b[0m") {
+		t.Error("prompt colors not written")
+	}
+}

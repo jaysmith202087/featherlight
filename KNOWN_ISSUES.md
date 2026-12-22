@@ -5,6 +5,15 @@ Remove an entry (or move it to a "Resolved" note in PROGRESS.md) once fixed.
 
 ## Open
 
+- **2026-12-22 — Windows console code is untested on real Windows.** Day 10's
+  Windows paths (ANSI enable/restore, raster-font and code-page detection,
+  window width, ANSI-code-page decoding) compile and pass `go vet` for
+  windows/386 and windows/amd64 on both toolchains, but the build workspace
+  can't run Windows. Check them in the Day 39 VM matrix (Windows 7 SP1 with
+  raster font and with Lucida Console; Windows 10 conhost; Windows Terminal):
+  `featherlight setup --show` (Colors line), a reply containing `— “” … ✅ 👋`,
+  and wrapping after resizing the window.
+
 - **2026-12-19 — Build can't push tags or create GitHub releases.** On
   Day 7 `git push origin v0.1.0-alpha` was refused (HTTP 403) and the GitHub
   API refused both creating a release and creating the tag ref. Pushing

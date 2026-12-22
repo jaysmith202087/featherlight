@@ -30,8 +30,24 @@ All notable changes to Featherlight are listed here. The format follows
   are never wrapped. `...` shows until the first words arrive. Control
   characters (terminal escape codes) in a reply are removed before it is
   shown on a terminal. Pipes and files still get the exact text.
+- Colors in chat (`You:`, `Claude:`, errors) where the terminal supports
+  them: Linux/macOS terminals, the Windows 10+ console (ANSI support turned
+  on while Featherlight runs), Windows Terminal, ANSICON and ConEmu. Plain
+  text on the Windows 7/8 console, in pipes and with `TERM=dumb`.
+  `FEATHERLIGHT_COLOR=auto|always|never`, `NO_COLOR` and a `color` setting
+  in `config.json`; `setup --show` reports the result. docs/TERMINAL.md.
+- On the classic Windows console, characters in replies that it can't draw
+  (emoji; with the Windows 7 raster font, anything outside the code page)
+  are shown as look-alikes (`--`, `"`, `...`, `e`) instead of `?`.
+- Reply wrapping now knows the window width on Windows too.
+- Piped text for `ask -` and chat may be UTF-16 (PowerShell 5) or in the
+  legacy code page (Notepad's "ANSI"); it is converted to UTF-8 with a note.
+  Binary input is refused. New `internal/textin`.
 
 ### Changed
+
+- Masked API keys and Featherlight's own messages use plain ASCII (`...`
+  instead of `…`) so they show correctly on every console.
 
 - Running `featherlight` with no arguments starts a chat instead of showing
   help.

@@ -61,6 +61,10 @@ type Config struct {
 	Model string `json:"model,omitempty"`
 	// MaxTokens is the longest reply to ask for.
 	MaxTokens int `json:"max_tokens,omitempty"`
+	// Color is "auto" (colors where the terminal supports them; also when
+	// empty), "always" or "never". The FEATHERLIGHT_COLOR and NO_COLOR
+	// environment variables take precedence.
+	Color string `json:"color,omitempty"`
 }
 
 // Default returns the settings used before anything is saved.
