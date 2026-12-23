@@ -102,6 +102,7 @@ func runAsk(env Env) int {
 // user's key, the model and the longest reply to ask for.
 type session struct {
 	client    *api.Client
+	store     *config.Store
 	model     string
 	maxTokens int
 	out, errc console // how to print to stdout and stderr
@@ -154,7 +155,7 @@ func openSession(env Env, flagModel string, flagMaxTokens int) (session, int) {
 	out, undoOut := openConsole(env, env.Stdout, choice)
 	errc, undoErr := openConsole(env, env.Stderr, choice)
 	return session{
-		client: env.newClient(key.Value()), model: model, maxTokens: maxTokens,
+		client: env.newClient(key.Value()), store: store, model: model, maxTokens: maxTokens,
 		out: out, errc: errc,
 		restore: func() { undoErr(); undoOut() },
 	}, ExitOK

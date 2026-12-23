@@ -59,6 +59,9 @@ type Env struct {
 	// notifyInterrupt delivers Ctrl-C to c until the returned function is
 	// called. nil means the real signal (os/signal); tests send their own.
 	notifyInterrupt func(c chan<- os.Signal) (stop func())
+	// clearScreen, when set, is called by /clear instead of clearing the
+	// real terminal.
+	clearScreen func()
 }
 
 // interrupts starts delivering Ctrl-C presses to c and returns the function

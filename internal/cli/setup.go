@@ -103,6 +103,7 @@ func setupShow(env Env, store *config.Store) int {
 		note = " (not created yet; defaults in use)"
 	}
 	fmt.Fprintf(w, "Settings file:   %s%s\n", store.ConfigPath(), note)
+	fmt.Fprintf(w, "Saved chats:     %s\n", store.ChatsDir())
 	switch {
 	case kerr != nil:
 		fmt.Fprintf(w, "API key:         problem: %v\n", kerr)

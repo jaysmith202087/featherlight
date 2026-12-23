@@ -7,7 +7,7 @@ using your own Anthropic API key.
 
 > **Status: first alpha, `v0.1.0-alpha` (Day 7 of a 60-day build).** You can
 > save your key, pick a model and ask one-shot questions from the terminal.
-> Interactive chat is in progress on `main` (Day 8) and ships in v0.2; the web
+> Interactive chat with saved conversations is in progress on `main` and ships in v0.2; the web
 > page comes in v0.3; v1.0 is planned for Day 60. Expect rough edges. Follow along in [PROGRESS.md](PROGRESS.md);
 > the full roadmap is in [PLAN.md](PLAN.md).
 
@@ -43,7 +43,9 @@ piping: [docs/ASK.md](docs/ASK.md).
 
 Building from `main`? Run `featherlight` with no arguments to chat: Claude
 remembers the conversation, arrow keys edit your line, Up brings back earlier
-messages, Ctrl-C stops a reply without leaving, and `/quit` leaves. See
+messages, Ctrl-C stops a reply without leaving, and `/quit` leaves.
+`/save` keeps a conversation and `/load` picks it up later; `/model` switches
+model, `/new` starts over and `/cost` shows the tokens used. See
 [docs/CHAT.md](docs/CHAT.md). Colors show where the console supports them
 (plain text on the Windows 7 console), and characters the console can't
 draw are shown as look-alikes: [docs/TERMINAL.md](docs/TERMINAL.md).

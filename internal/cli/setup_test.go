@@ -220,6 +220,9 @@ func TestSetupShow(t *testing.T) {
 	if !strings.Contains(out, "1024 tokens") || !strings.Contains(out, "default") {
 		t.Errorf("settings missing:\n%s", out)
 	}
+	if !strings.Contains(out, "Saved chats:     "+filepath.Join(s.dir, "chats")) {
+		t.Errorf("chats folder missing:\n%s", out)
+	}
 	noLeak(t, out, errOut)
 
 	s.env[config.EnvAPIKey] = key2

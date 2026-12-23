@@ -8,6 +8,19 @@ All notable changes to Featherlight are listed here. The format follows
 
 ### Added
 
+- Chat commands: `/new` (start over), `/model` (list models, or switch for
+  this chat), `/save [name or path]` and `/load [number, name or path]`
+  (keep conversations as JSON files in the settings folder's `chats` folder
+  and carry on later), `/clear` (clear the screen, also on the Windows 7
+  console), `/cost` (tokens used since starting and for the last reply),
+  plus `/help` and `/quit`. Aliases (`/reset`, `/open`, `/cls`, `/usage`),
+  any case, "Did you mean" for typos, and `//` to send a message starting
+  with `/`. `/new` and `/load` ask before dropping unsaved changes; `/save`
+  asks before replacing a different saved chat. docs/CHAT.md, docs/CHATS.md.
+- `internal/chats`: versioned chat file format with strict checks, atomic
+  private writes, safe cross-platform file names, case-insensitive lookup.
+- `featherlight setup --show` prints the saved-chats folder.
+
 - Interactive chat: run `featherlight` (or `featherlight chat`) and type.
   The whole conversation is sent with each message, so follow-up questions
   work. Options `--model`, `--max-tokens`, `--system`; `/help` and `/quit`

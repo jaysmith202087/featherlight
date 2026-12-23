@@ -9,9 +9,11 @@ import (
 	"io"
 	"os"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/jaysmith202087/featherlight/internal/api"
+	"github.com/jaysmith202087/featherlight/internal/chats"
 	"github.com/jaysmith202087/featherlight/internal/lineedit"
 	"github.com/jaysmith202087/featherlight/internal/term"
 	"github.com/jaysmith202087/featherlight/internal/textin"
@@ -33,8 +35,10 @@ func chatUsage(e io.Writer, fs *flag.FlagSet) {
 	fmt.Fprintln(e, "Starts a conversation with Claude in this window. Type a message and press")
 	fmt.Fprintln(e, "Enter; Claude remembers everything said earlier in the conversation.")
 	fmt.Fprintln(e, "Press Ctrl-C to stop a reply early; the chat goes on.")
+	fmt.Fprintln(e, "Type /help for the commands: /save keeps the conversation, /load opens a")
+	fmt.Fprintln(e, "saved one, /model switches model, /new starts over, /cost shows tokens used.")
 	fmt.Fprintln(e, "Type /quit or press Ctrl-D (Ctrl-Z then Enter on Windows) to leave.")
-	fmt.Fprintln(e, "Nothing is saved when you leave.")
+	fmt.Fprintln(e, "Nothing is saved unless you type /save.")
 	fmt.Fprintln(e)
 	fmt.Fprintln(e, "Options:")
 	fs.PrintDefaults()
@@ -70,10 +74,11 @@ func runChat(env Env) int {
 	}
 	defer sess.close()
 	c := &chat{
-		env:    env,
-		sess:   sess,
-		system: strings.TrimSpace(opt.system),
-		in:     newChatInput(env),
+		env:         env,
+		sess:        sess,
+		system:      strings.TrimSpace(opt.system),
+		startSystem: strings.TrimSpace(opt.system),
+		in:          newChatInput(env),
 	}
 	return c.run()
 }
@@ -88,6 +93,27 @@ type chat struct {
 	// notedEncoding is set once the user has been told that their input
 	// wasn't UTF-8 and how it was read.
 	notedEncoding bool
+
+	// startSystem is the --system text, which /new goes back to (a loaded
+	// chat brings its own instructions).
+	startSystem string
+	// file is where this conversation was last saved or loaded from ("" if
+	// never); title and created are kept from that file.
+	file    string
+	title   string
+	created time.Time
+	// dirty is set when the conversation changed since it was last saved
+	// or loaded.
+	dirty bool
+	// pending names an action waiting for confirmation (the same command
+	// typed again); armed is the one confirmable by the current line.
+	pending, armed string
+	// listed is the last list of saved chats shown by /load, so
+	// "/load 2" opens the second one.
+	listed []chats.Entry
+	// Tokens used since the program started, for /cost.
+	usage, lastUsage api.Usage
+	replies          int
 }
 
 func (c *chat) run() int {
@@ -119,13 +145,15 @@ func (c *chat) run() int {
 			continue
 		}
 		c.in.history.Add(line)
-		if name, ok := chatCommand(text); ok {
-			if quit := c.command(name); quit {
-				return c.bye()
-			}
+		c.armed, c.pending = c.pending, ""
+		send, handled, quit := c.slash(text)
+		if quit {
+			return c.bye()
+		}
+		if handled {
 			continue
 		}
-		c.turn(text)
+		c.turn(send)
 	}
 }
 
@@ -151,56 +179,6 @@ func (c *chat) bye() int {
 		fmt.Fprintln(c.env.Stdout, "Bye!")
 	}
 	return ExitOK
-}
-
-// chatCommand reports whether text is a slash command such as "/quit" and
-// returns its name. Text like "/etc/hosts is missing" or "/ 2" is a message.
-func chatCommand(text string) (string, bool) {
-	if !strings.HasPrefix(text, "/") || strings.ContainsAny(text, " \t") {
-		return "", false
-	}
-	name := strings.ToLower(text[1:])
-	if name == "" {
-		return "", false
-	}
-	for _, r := range name {
-		if (r < 'a' || r > 'z') && r != '?' {
-			return "", false
-		}
-	}
-	return name, true
-}
-
-// command runs a slash command and reports whether the chat should end.
-func (c *chat) command(name string) bool {
-	out := c.env.Stdout
-	switch name {
-	case "quit", "exit", "bye", "q":
-		return true
-	case "help", "h", "?":
-		fmt.Fprintln(out, "Type a message and press Enter to send it. Claude sees the whole conversation.")
-		fmt.Fprintln(out, "  /help        show this help")
-		fmt.Fprintln(out, "  /quit        leave (or press Ctrl-D; Ctrl-Z then Enter on Windows)")
-		if c.in.editor != nil {
-			fmt.Fprintln(out, "Editing keys:")
-			fmt.Fprintln(out, "  Left/Right, Home/End    move (also Ctrl-B/F, Ctrl-A/E)")
-			fmt.Fprintln(out, "  Ctrl-Left/Right         move by word (also Alt-B/F)")
-			fmt.Fprintln(out, "  Backspace, Delete       delete a character")
-			fmt.Fprintln(out, "  Ctrl-W, Ctrl-U, Ctrl-K  delete the word before / to the start / to the end")
-			fmt.Fprintln(out, "  Up/Down                 earlier messages (also Ctrl-P/N)")
-			fmt.Fprintln(out, "  Ctrl-L                  clear the screen")
-			fmt.Fprintln(out, "  Ctrl-C                  clear the line; on an empty line, leave")
-		} else if c.in.interactive {
-			fmt.Fprintln(out, "Use Left/Right to edit and Up/Down for earlier messages.")
-		}
-		if c.in.interactive {
-			fmt.Fprintln(out, "While Claude is replying, press Ctrl-C to stop the reply (the chat goes on).")
-		}
-		fmt.Fprintln(out)
-	default:
-		fmt.Fprintf(out, "Unknown command /%s. Type /help to see the commands.\n\n", name)
-	}
-	return false
 }
 
 // turn sends text with the conversation so far and prints the reply as it
@@ -257,6 +235,7 @@ func (c *chat) turn(text string) {
 	reply := ""
 	if resp != nil {
 		reply = resp.Text()
+		c.addUsage(resp.Usage)
 	}
 	if err != nil && ctx.Err() != nil && errors.Is(err, context.Canceled) {
 		c.stopped(reply)
@@ -287,6 +266,7 @@ func (c *chat) turn(text string) {
 		fmt.Fprintln(env.Stderr, "(Claude sent an empty reply, so this exchange won't be part of the conversation.)")
 	} else {
 		c.history = append(c.history, api.AssistantText(reply))
+		c.dirty = true
 	}
 	fmt.Fprintln(env.Stdout)
 }
@@ -299,6 +279,7 @@ func (c *chat) stopped(partial string) {
 	partial = strings.TrimRightFunc(partial, unicode.IsSpace)
 	if partial != "" {
 		c.history = append(c.history, api.AssistantText(partial))
+		c.dirty = true
 		fmt.Fprintln(env.Stderr, "(Stopped. Claude will remember its reply up to here.)")
 	} else {
 		c.history = c.history[:len(c.history)-1]

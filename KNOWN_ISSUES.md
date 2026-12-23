@@ -12,7 +12,9 @@ Remove an entry (or move it to a "Resolved" note in PROGRESS.md) once fixed.
   can't run Windows. Check them in the Day 39 VM matrix (Windows 7 SP1 with
   raster font and with Lucida Console; Windows 10 conhost; Windows Terminal):
   `featherlight setup --show` (Colors line), a reply containing `— “” … ✅ 👋`,
-  and wrapping after resizing the window.
+  and wrapping after resizing the window. Day 11 added `/clear` in chat
+  (`term.Clear`, FillConsoleOutputCharacterW + SetConsoleCursorPosition):
+  check it clears the window and leaves the prompt at the top.
 
 - **2026-12-19 — Build can't push tags or create GitHub releases.** On
   Day 7 `git push origin v0.1.0-alpha` was refused (HTTP 403) and the GitHub

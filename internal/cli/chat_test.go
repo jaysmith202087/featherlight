@@ -155,7 +155,7 @@ func TestChatSlashCommands(t *testing.T) {
 	if code != ExitOK {
 		t.Fatalf("code %d, stderr %q", code, errOut)
 	}
-	if strings.Count(out, "/quit        leave") != 2 {
+	if strings.Count(out, "/quit           leave") != 2 {
 		t.Errorf("help not shown twice:\n%s", out)
 	}
 	if !strings.Contains(out, "Unknown command /frobnicate") {
@@ -173,16 +173,45 @@ func TestChatSlashCommands(t *testing.T) {
 	}
 }
 
-func TestChatCommandParsing(t *testing.T) {
-	cases := map[string]string{
-		"/quit": "quit", "/Help": "help", "/?": "?",
-		"/": "", "/ 2": "", "/etc/hosts": "", "/quit now": "", "/über": "", "/2": "", "hi": "",
+func TestParseSlash(t *testing.T) {
+	type res struct {
+		kind      int
+		name, arg string
+	}
+	cases := map[string]res{
+		"/quit":            {slashKnown, "quit", ""},
+		"/Help":            {slashKnown, "help", ""},
+		"/?":               {slashKnown, "help", ""},
+		"/EXIT":            {slashKnown, "quit", ""},
+		"/save Trip plans": {slashKnown, "save", "Trip plans"},
+		"/save\t  x  ":     {slashKnown, "save", "x"},
+		"/model sonnet":    {slashKnown, "model", "sonnet"},
+		"/cls":             {slashKnown, "clear", ""},
+		"/usage":           {slashKnown, "cost", ""},
+		"/open 2":          {slashKnown, "load", "2"},
+		"/frobnicate":      {slashUnknown, "frobnicate", ""},
+		"/Mdoel":           {slashUnknown, "mdoel", ""},
+		"/":                {slashMessage, "", "/"},
+		"/ 2":              {slashMessage, "", "/ 2"},
+		"/etc/hosts":       {slashMessage, "", "/etc/hosts"},
+		"/etc is missing":  {slashMessage, "", "/etc is missing"},
+		"/über":            {slashMessage, "", "/über"},
+		"/2":               {slashMessage, "", "/2"},
+		"//help":           {slashMessage, "", "/help"},
+		"// x":             {slashMessage, "", "/ x"},
+		"hi /quit":         {slashMessage, "", "hi /quit"},
 	}
 	for in, want := range cases {
-		got, ok := chatCommand(in)
-		if got != want || ok != (want != "") {
-			t.Errorf("chatCommand(%q) = %q, %v; want %q", in, got, ok, want)
+		k, n, a := parseSlash(in)
+		if (res{k, n, a}) != want {
+			t.Errorf("parseSlash(%q) = %v %q %q; want %v", in, k, n, a, want)
 		}
+	}
+	if got := suggestSlash("mdoel"); got != "model" {
+		t.Errorf("suggestSlash(mdoel) = %q", got)
+	}
+	if got := suggestSlash("xyzzy"); got != "" {
+		t.Errorf("suggestSlash(xyzzy) = %q", got)
 	}
 }
 

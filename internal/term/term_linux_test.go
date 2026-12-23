@@ -169,3 +169,19 @@ func TestEnableANSIOnPTY(t *testing.T) {
 		t.Error("CanShow on a Unix terminal should be nil (everything drawable)")
 	}
 }
+
+func TestClearOnPTY(t *testing.T) {
+	m, s := openPTY(t)
+	if err := Clear(s); err != nil {
+		t.Fatal(err)
+	}
+	buf := make([]byte, 64)
+	m.SetReadDeadline(time.Now().Add(2 * time.Second))
+	n, err := m.Read(buf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(buf[:n]); got != ansiClear {
+		t.Errorf("Clear wrote %q, want %q", got, ansiClear)
+	}
+}
