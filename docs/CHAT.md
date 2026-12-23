@@ -13,12 +13,15 @@ Claude: ...
 You: Which of those works with 1 GB of RAM?
 Claude: ...
 
+You: /save netbook
+Saved 4 messages to /home/jared/.config/featherlight/chats/netbook.json
+
 You: /quit
 Bye!
 ```
 
-Nothing is saved when you leave. (Saving and resuming chats is coming in a
-later version.)
+Nothing is saved unless you type `/save`. Next time, `/load netbook` picks
+the conversation up where you left off.
 
 ## Replies
 
@@ -53,14 +56,50 @@ removed before the reply is shown on a terminal.
 
 ## Commands
 
+Type these at the `You:` prompt.
+
 | Type | To |
 | --- | --- |
-| `/help` | Show the commands and editing keys. |
+| `/help` (also `/h`, `/?`) | Show the commands and editing keys. |
+| `/new` (also `/reset`) | Start a new conversation. Claude forgets the earlier messages; the model and any `--system` instructions stay. |
+| `/model` | Show the models, with the one in use marked. |
+| `/model <name>` | Switch model for the rest of this chat: a number from the list, a name such as `sonnet` or `opus`, or a full ID. Claude still sees the whole conversation. Your default doesn't change (use `featherlight models use <name>` for that). |
+| `/save` | Save the conversation. The first time it is named after the date and your first message; after that `/save` updates the same file. |
+| `/save <name>` | Save under a name (`/save Trip plans`), or to a path (`/save ~/usb/trip.json`, `/save D:\backup\trip`). |
+| `/load` (also `/open`) | List your saved chats, newest first, numbered. |
+| `/load <number or name>` | Open a saved chat and carry on: `/load 2`, `/load trip plans` (any case), or a path. The last exchange is shown, and the chat's model and instructions come back with it. |
+| `/clear` (also `/cls`) | Clear the screen. The conversation goes on (use `/new` to start over). |
+| `/cost` (also `/usage`, `/tokens`) | Show the tokens sent and received since you started Featherlight, and for the last reply. |
 | `/quit` (also `/exit`, `/bye`, `/q`) | Leave. |
 
-A line is only a command when it is a single word after `/`, so a message such
-as `/etc/hosts is missing` is sent to Claude as written. More commands
-(`/new`, `/model`, `/save` and others) are planned for v0.2.
+Commands don't care about upper or lower case. A mistyped command gets a
+suggestion (`/sav` → "Did you mean /save?").
+
+**Messages that start with `/`.** A line is a command only when its first
+word is one of the commands above (or a single unknown word, which gets an
+"Unknown command" note). Anything else — `/etc/hosts is missing` — is sent to
+Claude as written. To send something that starts with a command word, type
+`//` at the start: `//help me` sends `/help me`.
+
+**Nothing is lost by accident.** `/new` and `/load` on a conversation with
+unsaved changes ask first: type `/save`, or type the same command again to go
+ahead. `/save <name>` asks the same way before replacing a different saved
+chat. `/quit` notes when the conversation wasn't saved. (When input is piped
+from a script, nothing asks.)
+
+**Where chats are kept.** Saved chats are plain JSON files in the `chats`
+folder inside Featherlight's settings folder (`featherlight setup --show`
+prints it): `~/.config/featherlight/chats` on Linux,
+`~/Library/Application Support/featherlight/chats` on macOS,
+`%APPDATA%\featherlight\chats` on Windows. Only you can read them. Copy the
+folder to back up your chats or move them to another computer. The file
+format is described in [CHATS.md](CHATS.md).
+
+**Tokens and cost.** Every message sends the whole conversation so far, so
+long chats use more tokens per message; `/cost` shows how many. Prices per
+token depend on the model (see <https://www.anthropic.com/pricing>); your
+exact spending is on the Usage page of <https://console.anthropic.com>.
+A built-in cost estimate and a spending cap are planned.
 
 ## Editing keys
 

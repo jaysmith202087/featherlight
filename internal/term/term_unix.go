@@ -3,6 +3,7 @@
 package term
 
 import (
+	"os"
 	"syscall"
 	"unsafe"
 )
@@ -80,3 +81,8 @@ func enableANSI(fd uintptr) (func(), error) {
 }
 
 func canShow(fd uintptr) func(rune) bool { return nil }
+
+func clearScreen(f *os.File) error {
+	_, err := f.WriteString(ansiClear)
+	return err
+}

@@ -11,6 +11,9 @@ import (
 	"os"
 )
 
+// ansiClear moves the cursor home and clears the screen.
+const ansiClear = "\x1b[H\x1b[2J"
+
 // ErrNotTerminal is returned by EchoOff when the file isn't a terminal or
 // console, for example when input comes from a pipe or a file.
 var ErrNotTerminal = errors.New("not a terminal")
@@ -104,4 +107,16 @@ func CanShow(f *os.File) func(rune) bool {
 		return nil
 	}
 	return canShow(f.Fd())
+}
+
+// Clear clears the terminal f and puts the cursor at the top left, like the
+// "clear" and "cls" commands. Linux and macOS terminals get the ANSI
+// sequence; on Windows the console API is used, which also works on
+// Windows 7. It returns ErrNotTerminal if f isn't a terminal (nothing is
+// written then, so a pipe or file never gets escape codes).
+func Clear(f *os.File) error {
+	if f == nil || !IsTerminal(f) {
+		return ErrNotTerminal
+	}
+	return clearScreen(f)
 }

@@ -79,3 +79,20 @@ func TestEnableANSIRefusesNonTerminals(t *testing.T) {
 		t.Error("CanShow of a non-terminal should be nil")
 	}
 }
+
+func TestClearRefusesNonTerminals(t *testing.T) {
+	if err := Clear(nil); err != ErrNotTerminal {
+		t.Errorf("Clear(nil) = %v", err)
+	}
+	f, err := os.CreateTemp(t.TempDir(), "out")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err := Clear(f); err != ErrNotTerminal {
+		t.Errorf("Clear(file) = %v", err)
+	}
+	if fi, _ := f.Stat(); fi.Size() != 0 {
+		t.Errorf("Clear wrote %d bytes to a file", fi.Size())
+	}
+}

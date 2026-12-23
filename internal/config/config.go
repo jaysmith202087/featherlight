@@ -160,6 +160,14 @@ func (s *Store) ConfigPath() string { return filepath.Join(s.Dir, ConfigFileName
 // KeyPath is the full path of the API key file.
 func (s *Store) KeyPath() string { return filepath.Join(s.Dir, KeyFileName) }
 
+// ChatsDirName is the folder, inside the settings folder, where saved
+// conversations are kept.
+const ChatsDirName = "chats"
+
+// ChatsDir is the full path of the saved-conversations folder. It may not
+// exist yet.
+func (s *Store) ChatsDir() string { return filepath.Join(s.Dir, ChatsDirName) }
+
 // FileError is a problem reading or writing one of Featherlight's files,
 // worded for people.
 type FileError struct {
@@ -281,6 +289,20 @@ func writeAtomic(path string, data []byte, perm os.FileMode) (err error) {
 	}
 	return os.Rename(tmp, path)
 }
+
+// WriteFileAtomic writes data to path through a temporary file in the same
+// folder, so a crash or power cut never leaves a half-written file. perm is
+// set before anything is written (Windows ignores it). Errors are worded for
+// people (*FileError).
+func WriteFileAtomic(path string, data []byte, perm os.FileMode) error {
+	if err := writeAtomic(path, data, perm); err != nil {
+		return &FileError{Path: path, Problem: "can't save: " + plainOSError(err), Err: err}
+	}
+	return nil
+}
+
+// PlainOSError words common file-system errors for people.
+func PlainOSError(err error) string { return plainOSError(err) }
 
 // plainOSError words common file-system errors for people.
 func plainOSError(err error) string {

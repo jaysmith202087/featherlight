@@ -1,0 +1,601 @@
+package cli
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/jaysmith202087/featherlight/internal/api"
+	"github.com/jaysmith202087/featherlight/internal/chats"
+	"github.com/jaysmith202087/featherlight/internal/term"
+)
+
+// slashCommand is one chat command, such as /save.
+type slashCommand struct {
+	name    string
+	aliases []string
+	args    string // shown in /help, e.g. "[name]"
+	summary string
+	run     func(c *chat, arg string) (quit bool)
+}
+
+// slashCommands returns the chat commands in the order /help lists them.
+func slashCommands() []slashCommand {
+	return []slashCommand{
+		{"help", []string{"h", "?"}, "", "show this help", (*chat).cmdHelp},
+		{"new", []string{"reset"}, "", "start a new conversation", (*chat).cmdNew},
+		{"model", []string{"models"}, "[name]", "show the models, or switch model for this chat", (*chat).cmdModel},
+		{"save", nil, "[name]", "save this conversation (again: update it)", (*chat).cmdSave},
+		{"load", []string{"open"}, "[name]", "list saved conversations, or open one", (*chat).cmdLoad},
+		{"clear", []string{"cls"}, "", "clear the screen (the conversation goes on)", (*chat).cmdClear},
+		{"cost", []string{"usage", "tokens"}, "", "show the tokens used so far", (*chat).cmdCost},
+		{"quit", []string{"exit", "bye", "q"}, "", "leave (or press Ctrl-D; Ctrl-Z then Enter on Windows)", (*chat).cmdQuit},
+	}
+}
+
+// findSlash returns the command called name (or one of its aliases).
+func findSlash(name string) (slashCommand, bool) {
+	name = strings.ToLower(name)
+	for _, sc := range slashCommands() {
+		if sc.name == name {
+			return sc, true
+		}
+		for _, a := range sc.aliases {
+			if a == name {
+				return sc, true
+			}
+		}
+	}
+	return slashCommand{}, false
+}
+
+// Results of parseSlash.
+const (
+	slashMessage = iota // send the (possibly changed) text to Claude
+	slashKnown          // run a command
+	slashUnknown        // looks like a command, but there is none by that name
+)
+
+// parseSlash decides what a line starting with "/" is. "/save trip" is a
+// command with an argument; "/etc/hosts is missing" or "/ 2" is a message.
+// A line starting with "//" is a message with the first "/" removed, so
+// anything can be sent. It returns the kind, the command name and its
+// argument, or for a message the text to send.
+func parseSlash(text string) (kind int, name, arg string) {
+	if strings.HasPrefix(text, "//") {
+		return slashMessage, "", text[1:]
+	}
+	if !strings.HasPrefix(text, "/") {
+		return slashMessage, "", text
+	}
+	word, rest := text[1:], ""
+	if i := strings.IndexAny(word, " \t"); i >= 0 {
+		word, rest = word[:i], strings.TrimSpace(word[i+1:])
+	}
+	if word == "" {
+		return slashMessage, "", text
+	}
+	if sc, ok := findSlash(word); ok {
+		return slashKnown, sc.name, rest
+	}
+	if rest != "" {
+		return slashMessage, "", text
+	}
+	for _, r := range strings.ToLower(word) {
+		if (r < 'a' || r > 'z') && r != '?' && r != '-' {
+			return slashMessage, "", text
+		}
+	}
+	return slashUnknown, strings.ToLower(word), ""
+}
+
+// suggestSlash returns the command closest to a mistyped name, or "".
+func suggestSlash(name string) string {
+	best, bestDist := "", 3
+	for _, sc := range slashCommands() {
+		for _, n := range append([]string{sc.name}, sc.aliases...) {
+			if len(n) < 2 {
+				continue
+			}
+			if d := editDistance(name, n); d < bestDist {
+				best, bestDist = sc.name, d
+			}
+		}
+	}
+	return best
+}
+
+// slash runs the line text if it is a command and reports whether it was
+// handled (handled is false for a message, which is returned as send) and
+// whether the chat should end.
+func (c *chat) slash(text string) (send string, handled, quit bool) {
+	kind, name, arg := parseSlash(text)
+	switch kind {
+	case slashMessage:
+		return arg, false, false
+	case slashUnknown:
+		out := c.env.Stdout
+		if s := suggestSlash(name); s != "" {
+			fmt.Fprintf(out, "Unknown command /%s. Did you mean /%s? Type /help to see the commands.\n", name, s)
+		} else {
+			fmt.Fprintf(out, "Unknown command /%s. Type /help to see the commands.\n", name)
+		}
+		fmt.Fprintln(out, "(To send a message that starts with /, type // at the start.)")
+		fmt.Fprintln(out)
+		return "", true, false
+	}
+	sc, _ := findSlash(name)
+	quit = sc.run(c, arg)
+	if !quit {
+		fmt.Fprintln(c.env.Stdout)
+	}
+	return "", true, quit
+}
+
+// confirmed reports whether the user already typed the same command just
+// before (key names it), which confirms an action that would lose
+// something. Otherwise it arms the confirmation for next time. Chats read
+// from a pipe or file never ask: there is nobody to answer.
+func (c *chat) confirmed(key string) bool {
+	if !c.in.interactive || c.armed == key {
+		return true
+	}
+	c.pending = key
+	return false
+}
+
+// unsavedWarning reports whether the conversation has changes that would be
+// lost, and if so arms a confirmation and explains how to go ahead.
+func (c *chat) unsavedWarning(key, again string) bool {
+	if !c.dirty || len(c.history) == 0 || c.confirmed(key) {
+		return false
+	}
+	what := "This conversation isn't saved."
+	if c.file != "" {
+		what = "This conversation has changes that aren't saved."
+	}
+	fmt.Fprintf(c.env.Stdout, "%s Type /save to keep it, or %s again to go ahead anyway.\n", what, again)
+	return true
+}
+
+func (c *chat) cmdHelp(string) bool {
+	out := c.env.Stdout
+	fmt.Fprintln(out, "Type a message and press Enter to send it. Claude sees the whole conversation.")
+	fmt.Fprintln(out, "Commands:")
+	for _, sc := range slashCommands() {
+		left := "/" + sc.name
+		if sc.args != "" {
+			left += " " + sc.args
+		}
+		fmt.Fprintf(out, "  %-15s %s\n", left, sc.summary)
+	}
+	fmt.Fprintln(out, "Start a message with // to send text that begins with /.")
+	if c.in.editor != nil {
+		fmt.Fprintln(out, "Editing keys:")
+		fmt.Fprintln(out, "  Left/Right, Home/End    move (also Ctrl-B/F, Ctrl-A/E)")
+		fmt.Fprintln(out, "  Ctrl-Left/Right         move by word (also Alt-B/F)")
+		fmt.Fprintln(out, "  Backspace, Delete       delete a character")
+		fmt.Fprintln(out, "  Ctrl-W, Ctrl-U, Ctrl-K  delete the word before / to the start / to the end")
+		fmt.Fprintln(out, "  Up/Down                 earlier messages (also Ctrl-P/N)")
+		fmt.Fprintln(out, "  Ctrl-L                  clear the screen")
+		fmt.Fprintln(out, "  Ctrl-C                  clear the line; on an empty line, leave")
+	} else if c.in.interactive {
+		fmt.Fprintln(out, "Use Left/Right to edit and Up/Down for earlier messages.")
+	}
+	if c.in.interactive {
+		fmt.Fprintln(out, "While Claude is replying, press Ctrl-C to stop the reply (the chat goes on).")
+	}
+	return false
+}
+
+func (c *chat) cmdQuit(string) bool {
+	if c.dirty && len(c.history) > 0 && c.in.interactive {
+		if c.file != "" {
+			fmt.Fprintln(c.env.Stdout, "(The latest messages weren't saved.)")
+		} else {
+			fmt.Fprintln(c.env.Stdout, "(This conversation wasn't saved.)")
+		}
+	}
+	return true
+}
+
+func (c *chat) cmdNew(arg string) bool {
+	if arg != "" {
+		fmt.Fprintln(c.env.Stdout, "/new doesn't take anything after it. (Use /save <name> to name a chat.)")
+		return false
+	}
+	if c.unsavedWarning("new", "/new") {
+		return false
+	}
+	c.reset()
+	fmt.Fprintln(c.env.Stdout, "New conversation. Claude won't see the earlier messages.")
+	return false
+}
+
+// reset starts a new, empty conversation (keeping the model and the
+// --system instructions given at the start).
+func (c *chat) reset() {
+	c.history = nil
+	c.system = c.startSystem
+	c.file, c.title = "", ""
+	c.created = time.Time{}
+	c.dirty = false
+}
+
+func (c *chat) cmdClear(arg string) bool {
+	if arg != "" {
+		fmt.Fprintln(c.env.Stdout, "/clear doesn't take anything after it. (To start over, type /new.)")
+		return false
+	}
+	if c.env.clearScreen != nil {
+		c.env.clearScreen()
+		return false
+	}
+	f, ok := c.env.Stdout.(*os.File)
+	if !ok || term.Clear(f) != nil {
+		if c.in.interactive {
+			fmt.Fprintln(c.env.Stdout, "This window can't be cleared.")
+		}
+	}
+	return false
+}
+
+func (c *chat) cmdModel(arg string) bool {
+	env, out := c.env, c.env.Stdout
+	if arg == "" {
+		cat := loadCatalog(env, c.sess.store, false)
+		printCatalog(out, cat, c.sess.model)
+		fmt.Fprintln(out, "Type /model <number or name> to switch for this chat, for example /model sonnet.")
+		return false
+	}
+	id, name, ok := c.matchModel(arg)
+	if !ok {
+		return false
+	}
+	if id == c.sess.model {
+		fmt.Fprintf(out, "Already using %s.\n", modelLabel(id, name))
+		return false
+	}
+	c.sess.model = id
+	if len(c.history) > 0 {
+		c.dirty = true // the saved chat records its model
+	}
+	fmt.Fprintf(out, "Now using %s for this chat. Claude still sees the whole conversation.\n", modelLabel(id, name))
+	fmt.Fprintf(out, "To make it your default, leave the chat and run: featherlight models use %s\n", id)
+	return false
+}
+
+// matchModel finds the model the user asked for with /model, explaining
+// on stderr when there is no single match.
+func (c *chat) matchModel(query string) (id, name string, ok bool) {
+	q := strings.TrimSpace(query)
+	if looksLikeModelID(q) {
+		cat := loadCatalog(c.env, c.sess.store, false)
+		if m, found := cat.Find(q); found {
+			return m.ID, m.Name(), true
+		}
+		return q, "", true // the API will say if it doesn't exist
+	}
+	cat := loadCatalog(c.env, c.sess.store, false)
+	m, err := cat.Match(q)
+	if err != nil {
+		c.errorf("%v. Type /model to see the list.", err)
+		return "", "", false
+	}
+	return m.ID, m.Name(), true
+}
+
+func modelLabel(id, name string) string {
+	if name == "" || name == id {
+		return id
+	}
+	return name + " (" + id + ")"
+}
+
+func (c *chat) cmdCost(string) bool {
+	out := c.env.Stdout
+	if c.replies == 0 {
+		fmt.Fprintln(out, "No tokens used yet: nothing has been sent to Claude.")
+		return false
+	}
+	u := c.usage
+	plural := "ies"
+	if c.replies == 1 {
+		plural = "y"
+	}
+	fmt.Fprintf(out, "Tokens used since you started Featherlight (%d repl%s):\n", c.replies, plural)
+	in := u.InputTokens + u.CacheCreationInputTokens + u.CacheReadInputTokens
+	fmt.Fprintf(out, "  sent to Claude:    %s  (each message resends the conversation so far)\n", groupDigits(in))
+	if u.CacheReadInputTokens > 0 || u.CacheCreationInputTokens > 0 {
+		fmt.Fprintf(out, "    of which cached: %s read, %s written\n", groupDigits(u.CacheReadInputTokens), groupDigits(u.CacheCreationInputTokens))
+	}
+	fmt.Fprintf(out, "  written by Claude: %s\n", groupDigits(u.OutputTokens))
+	l := c.lastUsage
+	fmt.Fprintf(out, "Last reply: %s sent, %s written.\n",
+		groupDigits(l.InputTokens+l.CacheCreationInputTokens+l.CacheReadInputTokens), groupDigits(l.OutputTokens))
+	fmt.Fprintln(out, "Prices per token depend on the model: https://www.anthropic.com/pricing")
+	fmt.Fprintln(out, "Your exact spending is at https://console.anthropic.com (Usage).")
+	return false
+}
+
+// addUsage counts the tokens of one reply (also a stopped one).
+func (c *chat) addUsage(u api.Usage) {
+	c.replies++
+	c.lastUsage = u
+	c.usage.InputTokens += u.InputTokens
+	c.usage.OutputTokens += u.OutputTokens
+	c.usage.CacheCreationInputTokens += u.CacheCreationInputTokens
+	c.usage.CacheReadInputTokens += u.CacheReadInputTokens
+}
+
+// groupDigits writes n with thousands separators: 1234567 -> "1,234,567".
+func groupDigits(n int) string {
+	s := strconv.Itoa(n)
+	neg := strings.HasPrefix(s, "-")
+	if neg {
+		s = s[1:]
+	}
+	for i := len(s) - 3; i > 0; i -= 3 {
+		s = s[:i] + "," + s[i:]
+	}
+	if neg {
+		return "-" + s
+	}
+	return s
+}
+
+// chatsDir is where /save and /load keep chats by default.
+func (c *chat) chatsDir() string { return c.sess.store.ChatsDir() }
+
+// home is the user's home folder, for "~" in paths ("" if unknown).
+func (c *chat) home() string {
+	if runtime.GOOS == "windows" {
+		if h := c.env.Getenv("USERPROFILE"); h != "" {
+			return h
+		}
+	}
+	return c.env.Getenv("HOME")
+}
+
+// pathFor turns what the user typed after /save or /load into a file path:
+// a path when it looks like one, otherwise a name in the chats folder.
+func (c *chat) pathFor(arg string) (string, error) {
+	if chats.IsPath(arg) {
+		return chats.ExpandPath(arg, c.home())
+	}
+	n, err := chats.FileName(arg)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(c.chatsDir(), n), nil
+}
+
+func (c *chat) cmdSave(arg string) bool {
+	out := c.env.Stdout
+	if len(c.history) == 0 {
+		fmt.Fprintln(out, "Nothing to save yet: send a message first.")
+		return false
+	}
+	var path string
+	switch {
+	case arg != "":
+		p, err := c.pathFor(arg)
+		if err != nil {
+			c.errorf("%v", err)
+			return false
+		}
+		if p != c.file && fileExists(p) && !c.confirmed("save "+p) {
+			fmt.Fprintf(out, "There is already a saved chat at %s.\n", p)
+			fmt.Fprintf(out, "Type /save %s again to replace it, or choose another name.\n", arg)
+			return false
+		}
+		path = p
+	case c.file != "":
+		path = c.file
+	default:
+		path = c.freshPath()
+	}
+	now := c.env.now()
+	created := c.created
+	if created.IsZero() {
+		created = now
+	}
+	title := c.title
+	if title == "" {
+		title = chats.Title(c.history[0].Content[0].Text, 60)
+	}
+	ch := &chats.Chat{
+		Title: title, Model: c.sess.model, System: c.system,
+		Created: created.UTC(), Updated: now.UTC(),
+		Messages: c.history,
+	}
+	if err := chats.Save(path, ch); err != nil {
+		c.errorf("couldn't save the conversation: %v", err)
+		return false
+	}
+	first := c.file == ""
+	c.file, c.title, c.created, c.dirty = path, title, created, false
+	fmt.Fprintf(out, "Saved %d messages to %s\n", len(c.history), path)
+	if first {
+		fmt.Fprintln(out, "Type /save again later to update it. /load lists your saved chats.")
+	}
+	return false
+}
+
+// freshPath picks a file name for a chat saved without a name: the date,
+// time and first words, with " 2", " 3"... added if that name is taken.
+func (c *chat) freshPath() string {
+	name := chats.AutoName(c.env.now(), c.history[0].Content[0].Text)
+	base := strings.TrimSuffix(name, chats.Ext)
+	p := filepath.Join(c.chatsDir(), name)
+	for i := 2; fileExists(p) && i < 1000; i++ {
+		p = filepath.Join(c.chatsDir(), fmt.Sprintf("%s %d%s", base, i, chats.Ext))
+	}
+	return p
+}
+
+func fileExists(p string) bool {
+	_, err := os.Stat(p)
+	return err == nil
+}
+
+// maxListed is how many saved chats /load lists.
+const maxListed = 20
+
+func (c *chat) cmdLoad(arg string) bool {
+	out := c.env.Stdout
+	if arg == "" {
+		return c.listChats()
+	}
+	path, err := c.loadPath(arg)
+	if err != nil {
+		c.errorf("%v", err)
+		return false
+	}
+	if c.unsavedWarning("load "+path, "/load "+arg) {
+		return false
+	}
+	ch, err := chats.Load(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			c.errorf("there is no saved chat called %q. Type /load to see the list.", arg)
+		} else {
+			c.errorf("couldn't open the chat: %v", err)
+		}
+		return false
+	}
+	c.history = ch.Messages
+	c.system = ch.System
+	c.file, c.title, c.created, c.dirty = path, ch.Title, ch.Created, false
+	if len(c.history) == 0 {
+		c.created = time.Time{}
+	}
+	when := ""
+	if !ch.Updated.IsZero() {
+		when = ", saved " + ch.Updated.Local().Format("2006-01-02 15:04")
+	}
+	fmt.Fprintf(out, "Opened %s (%d messages%s).\n", strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)), len(ch.Messages), when)
+	if ch.Model != "" && ch.Model != c.sess.model {
+		c.sess.model = ch.Model
+		fmt.Fprintf(out, "Using %s, the model this chat was saved with. Type /model to change it.\n", ch.Model)
+	}
+	if ch.System != "" {
+		fmt.Fprintf(out, "Instructions for Claude in this chat: %s\n", chats.Title(ch.System, 70))
+	}
+	if n := len(c.history); n >= 2 {
+		fmt.Fprintln(out, "The last exchange:")
+		c.show(chatPrompt, sgrYou, c.history[n-2].Content[0].Text)
+		c.show(replyLabel, sgrClaude, c.history[n-1].Content[0].Text)
+	}
+	return false
+}
+
+// loadPath finds the file /load should open: a number from the last list,
+// a path, or a name in the chats folder.
+func (c *chat) loadPath(arg string) (string, error) {
+	if n, err := strconv.Atoi(arg); err == nil {
+		if c.listed == nil {
+			l, lerr := chats.List(c.chatsDir())
+			if lerr != nil {
+				return "", lerr
+			}
+			c.listed = l
+		}
+		if n >= 1 && n <= len(c.listed) && n <= maxListed {
+			return c.listed[n-1].Path, nil
+		}
+		// A chat may really be called "3".
+		if p := filepath.Join(c.chatsDir(), arg+chats.Ext); fileExists(p) {
+			return p, nil
+		}
+		return "", fmt.Errorf("there is no chat number %d. Type /load to see the list", n)
+	}
+	if chats.IsPath(arg) {
+		return c.pathFor(arg)
+	}
+	n, err := chats.FileName(arg)
+	if err != nil {
+		return "", err
+	}
+	p, _ := chats.Find(c.chatsDir(), n)
+	return p, nil
+}
+
+// listChats prints the saved chats, newest first, numbered for /load.
+func (c *chat) listChats() bool {
+	out := c.env.Stdout
+	dir := c.chatsDir()
+	l, err := chats.List(dir)
+	if err != nil {
+		c.errorf("%v", err)
+		return false
+	}
+	c.listed = l
+	if len(l) == 0 {
+		fmt.Fprintf(out, "No saved chats yet (they go in %s).\n", dir)
+		fmt.Fprintln(out, "Type /save to save this conversation.")
+		return false
+	}
+	fmt.Fprintf(out, "Saved chats, newest first (in %s):\n", dir)
+	shown := l
+	if len(shown) > maxListed {
+		shown = shown[:maxListed]
+	}
+	numW := len(strconv.Itoa(len(shown)))
+	for i, e := range shown {
+		mark := " "
+		if e.Path == c.file {
+			mark = "*"
+		}
+		fmt.Fprintf(out, "%s %*d  %s  %s\n", mark, numW, i+1, e.Updated.Local().Format("2006-01-02 15:04"), c.printable(e.Name))
+	}
+	if len(l) > maxListed {
+		fmt.Fprintf(out, "  ... and %d older ones (open them by name).\n", len(l)-maxListed)
+	}
+	if c.file != "" {
+		fmt.Fprintln(out, "* = this conversation")
+	}
+	fmt.Fprintln(out, "Type /load <number or name> to open one.")
+	return false
+}
+
+// show prints a saved message with its label, wrapped and cleaned like a
+// reply.
+func (c *chat) show(label, sgr, text string) {
+	env := c.env
+	io.WriteString(env.Stdout, c.sess.out.paint(sgr, strings.TrimSpace(label))+" ")
+	isTerm, width := replyTerminal(env)
+	w := newReplyWriter(env.Stdout, isTerm, width, len(label))
+	w.canShow = c.sess.out.canShow
+	w.WriteString(text)
+	w.finish()
+}
+
+// printable drops control characters from a file name before it is shown,
+// and swaps characters the console can't draw.
+func (c *chat) printable(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		switch {
+		case r < 0x20 || r == 0x7f || (r >= 0x80 && r < 0xa0):
+			b.WriteRune('?')
+		case c.sess.out.canShow != nil && !c.sess.out.canShow(r):
+			b.WriteRune('?')
+		default:
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+// errorf prints a problem with a command on stderr, in red where colors
+// are on.
+func (c *chat) errorf(format string, a ...interface{}) {
+	fmt.Fprintln(c.env.Stderr, c.sess.errc.paint(sgrError, "featherlight: "+fmt.Sprintf(format, a...)))
+}

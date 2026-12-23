@@ -1,6 +1,7 @@
 package term
 
 import (
+	"os"
 	"sync"
 	"syscall"
 	"unicode/utf16"
@@ -23,6 +24,9 @@ var (
 	procGetCurrentConsoleFontEx    = kernel32.NewProc("GetCurrentConsoleFontEx")
 	procGetConsoleOutputCP         = kernel32.NewProc("GetConsoleOutputCP")
 	procWideCharToMultiByte        = kernel32.NewProc("WideCharToMultiByte")
+	procFillConsoleOutputCharacter = kernel32.NewProc("FillConsoleOutputCharacterW")
+	procFillConsoleOutputAttribute = kernel32.NewProc("FillConsoleOutputAttribute")
+	procSetConsoleCursorPosition   = kernel32.NewProc("SetConsoleCursorPosition")
 )
 
 func setConsoleMode(h syscall.Handle, mode uint32) error {
@@ -184,4 +188,28 @@ func inCodePage(cp uint32, r rune) bool {
 		}
 	}
 	return false
+}
+
+// clearScreen blanks the whole console buffer with the current colors and
+// moves the cursor to the top left, as "cls" does. It uses only calls that
+// exist on Windows 7. COORD is passed by value, packed into one uintptr
+// (X in the low 16 bits, Y in the high 16 bits).
+func clearScreen(f *os.File) error {
+	fd := f.Fd()
+	var info consoleScreenBufferInfo
+	if r, _, e := procGetConsoleScreenBufferInfo.Call(fd, uintptr(unsafe.Pointer(&info))); r == 0 {
+		return e
+	}
+	cells := uint32(info.Size.X) * uint32(info.Size.Y)
+	var written uint32
+	if r, _, e := procFillConsoleOutputCharacter.Call(fd, uintptr(' '), uintptr(cells), 0, uintptr(unsafe.Pointer(&written))); r == 0 {
+		return e
+	}
+	if r, _, e := procFillConsoleOutputAttribute.Call(fd, uintptr(info.Attributes), uintptr(cells), 0, uintptr(unsafe.Pointer(&written))); r == 0 {
+		return e
+	}
+	if r, _, e := procSetConsoleCursorPosition.Call(fd, 0); r == 0 {
+		return e
+	}
+	return nil
 }
