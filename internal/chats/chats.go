@@ -374,7 +374,10 @@ func IsPath(s string) bool {
 // ExpandPath turns a path the user typed into a full path: "~" at the start
 // means the home folder (from home, which may be empty if unknown), and
 // ".json" is added when the file name has no extension.
-func ExpandPath(p, home string) (string, error) {
+func ExpandPath(p, home string) (string, error) { return ExpandPathExt(p, home, Ext) }
+
+// ExpandPathExt is ExpandPath adding ext (such as ".md") instead of ".json".
+func ExpandPathExt(p, home, ext string) (string, error) {
 	p = strings.TrimSpace(p)
 	if len(p) >= 2 && (p[0] == '"' && p[len(p)-1] == '"' || p[0] == '\'' && p[len(p)-1] == '\'') {
 		p = p[1 : len(p)-1] // a path pasted with quotes around it
@@ -389,7 +392,7 @@ func ExpandPath(p, home string) (string, error) {
 		p = filepath.Join(home, p[1:])
 	}
 	if filepath.Ext(p) == "" {
-		p += Ext
+		p += ext
 	}
 	return filepath.Clean(p), nil
 }

@@ -15,6 +15,8 @@ Remove an entry (or move it to a "Resolved" note in PROGRESS.md) once fixed.
   and wrapping after resizing the window. Day 11 added `/clear` in chat
   (`term.Clear`, FillConsoleOutputCharacterW + SetConsoleCursorPosition):
   check it clears the window and leaves the prompt at the top.
+  Day 12: open a `/export` file in Windows 7 Notepad and check the line
+  breaks show (CRLF) and accented letters/emoji read correctly (UTF-8, no BOM).
 
 - **2026-12-19 — Build can't push tags or create GitHub releases.** On
   Day 7 `git push origin v0.1.0-alpha` was refused (HTTP 403) and the GitHub

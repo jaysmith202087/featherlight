@@ -61,8 +61,54 @@ characters Windows, macOS or Linux refuse in file names (`<>:"/\|?*`) become
 first words: `2026-12-23 1641 What's a good lightweight Linux.json`. `/load`
 finds names in any case.
 
+## Markdown export
+
+`/export` in a chat and `featherlight chats export <chat>` write a Markdown
+copy for people to read; `featherlight chats show <chat>` prints the same
+text. The JSON file stays the one Featherlight reads back. Layout:
+
+```markdown
+# What's a good lightweight Linux for a 2010 netbook?
+
+*Model: claude-haiku-4-5-20251001, Started: 2026-12-23 16:41 GMT, Last saved: 2026-12-23 16:52 GMT, 4 messages*
+
+**Instructions for Claude:**
+
+> Answer briefly
+
+---
+
+## You
+
+What's a good ...
+
+---
+
+## Claude
+
+Try ...
+```
+
+Times are in the computer's time zone. Claude's replies are already
+Markdown and are copied as they are, with two fixes: control characters
+(such as terminal escape codes) are removed, and a code block a stopped
+reply left open is closed so it can't swallow the rest of the file. Files
+made on Windows use CRLF line ends, because Notepad before Windows 10 shows
+bare LF files as one long line. Exports are private (0600) like chat files,
+and an export never overwrites a `.json` chat file.
+
+## Autosave
+
+`featherlight setup --autosave on` stores `"autosave": true` in
+config.json. Each chat is then saved after every reply, the first time
+under an automatic name (see above). The first autosave says where the file
+is; if saving fails (disk full, folder not writable) the error is shown
+once and the chat carries on, and `/save` can be used to try again.
+
 ## Code
 
-`internal/chats` (format, checks, names, listing; tests in
-`chats_test.go`) and `internal/cli/slash.go` (the chat commands; tests in
-`slash_test.go`).
+`internal/chats` (format, checks, names, listing, Markdown; tests in
+`chats_test.go` and `markdown_test.go`), `internal/cli/slash.go` (the chat
+commands; tests in `slash_test.go`) and `internal/cli/chats.go` (the
+`chats` command, `--resume`, export and autosave helpers; tests in
+`chats_test.go`).

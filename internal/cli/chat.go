@@ -38,7 +38,10 @@ func chatUsage(e io.Writer, fs *flag.FlagSet) {
 	fmt.Fprintln(e, "Type /help for the commands: /save keeps the conversation, /load opens a")
 	fmt.Fprintln(e, "saved one, /model switches model, /new starts over, /cost shows tokens used.")
 	fmt.Fprintln(e, "Type /quit or press Ctrl-D (Ctrl-Z then Enter on Windows) to leave.")
-	fmt.Fprintln(e, "Nothing is saved unless you type /save.")
+	fmt.Fprintln(e, "Nothing is saved unless you type /save, or turn on autosave with")
+	fmt.Fprintln(e, "'featherlight setup --autosave on'.")
+	fmt.Fprintln(e, "--continue carries on with your newest saved chat; --resume <chat> with any")
+	fmt.Fprintln(e, "other ('featherlight chats' lists them). /export saves a Markdown copy.")
 	fmt.Fprintln(e)
 	fmt.Fprintln(e, "Options:")
 	fs.PrintDefaults()
@@ -51,6 +54,8 @@ func runChat(env Env) int {
 	fs.StringVar(&opt.model, "model", "", "model for this chat only (a list number, a name like \"sonnet\", or a full ID)")
 	fs.IntVar(&opt.maxTokens, "max-tokens", 0, "longest reply to ask for, in tokens (default: your setting, normally 1024)")
 	fs.StringVar(&opt.system, "system", "", "instructions for Claude for the whole chat, for example \"Answer in Spanish\"")
+	resume := fs.String("resume", "", "carry on with a saved chat: a number from 'featherlight chats', a name or a file")
+	cont := fs.Bool("continue", false, "carry on with the newest saved chat")
 	fs.Usage = func() { chatUsage(env.Stderr, fs) }
 	if err := fs.Parse(env.Args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -67,6 +72,13 @@ func runChat(env Env) int {
 		fmt.Fprintf(env.Stderr, "featherlight: --max-tokens must be between 1 and %d\n", maxAskTokens)
 		return ExitUsage
 	}
+	if *cont && *resume != "" {
+		fmt.Fprintln(env.Stderr, "featherlight: use --continue (the newest chat) or --resume <chat>, not both")
+		return ExitUsage
+	}
+	if *cont {
+		*resume = "1" // the newest saved chat
+	}
 
 	sess, code := openSession(env, opt.model, opt.maxTokens)
 	if code != ExitOK {
@@ -80,7 +92,51 @@ func runChat(env Env) int {
 		startSystem: strings.TrimSpace(opt.system),
 		in:          newChatInput(env),
 	}
+	if *resume != "" {
+		if code := c.resume(*resume, *cont, opt.model == "", opt.system); code != ExitOK {
+			return code
+		}
+	}
 	return c.run()
+}
+
+// resume opens the saved chat arg before the chat starts (--resume,
+// --continue). switchModel is false when --model was given; system is the
+// --system text, which, when given, replaces the chat's saved instructions.
+func (c *chat) resume(arg string, newest, switchModel bool, system string) int {
+	env := c.env
+	dir := c.chatsDir()
+	if newest {
+		l, err := chats.List(dir)
+		if err != nil {
+			fmt.Fprintln(env.Stderr, "featherlight:", err)
+			return ExitError
+		}
+		if len(l) == 0 {
+			fmt.Fprintf(env.Stderr, "featherlight: there are no saved chats to continue yet (they go in %s).\n", dir)
+			fmt.Fprintln(env.Stderr, "Type /save in a chat to keep it, or turn on 'featherlight setup --autosave on'.")
+			return ExitError
+		}
+	}
+	path, err := resolveChat(dir, c.home(), arg, nil)
+	if err != nil {
+		fmt.Fprintln(env.Stderr, "featherlight:", err)
+		fmt.Fprintln(env.Stderr, "Run 'featherlight chats' to see your saved chats.")
+		return ExitError
+	}
+	ch, err := chats.Load(path)
+	if err != nil {
+		fmt.Fprintln(env.Stderr, "featherlight:", explainLoad(err, arg, "'featherlight chats'"))
+		return ExitError
+	}
+	c.open(path, ch, switchModel)
+	if s := strings.TrimSpace(system); s != "" && s != c.system {
+		c.system = s
+		c.dirty = true
+		fmt.Fprintln(env.Stdout, "Using the --system instructions instead of the saved ones.")
+	}
+	fmt.Fprintln(env.Stdout)
+	return ExitOK
 }
 
 // chat is one interactive conversation.
@@ -105,6 +161,15 @@ type chat struct {
 	// dirty is set when the conversation changed since it was last saved
 	// or loaded.
 	dirty bool
+	// autoFile is set while file is a name autosave picked (not one the
+	// user chose), so /save <name> can move the chat instead of copying it.
+	autoFile bool
+	// autosaveFailed is set after an autosave problem was reported, so it
+	// isn't repeated after every reply.
+	autosaveFailed bool
+	// exported is the Markdown file /export last wrote, which it may
+	// overwrite without asking.
+	exported string
 	// pending names an action waiting for confirmation (the same command
 	// typed again); armed is the one confirmable by the current line.
 	pending, armed string
@@ -267,6 +332,7 @@ func (c *chat) turn(text string) {
 	} else {
 		c.history = append(c.history, api.AssistantText(reply))
 		c.dirty = true
+		c.autosave()
 	}
 	fmt.Fprintln(env.Stdout)
 }
@@ -281,6 +347,7 @@ func (c *chat) stopped(partial string) {
 		c.history = append(c.history, api.AssistantText(partial))
 		c.dirty = true
 		fmt.Fprintln(env.Stderr, "(Stopped. Claude will remember its reply up to here.)")
+		c.autosave()
 	} else {
 		c.history = c.history[:len(c.history)-1]
 		if c.in.interactive {

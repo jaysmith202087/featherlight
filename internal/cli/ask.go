@@ -107,6 +107,7 @@ type session struct {
 	maxTokens int
 	out, errc console // how to print to stdout and stderr
 	restore   func()  // undoes console changes; never nil after openSession
+	autosave  bool    // the "autosave" setting
 }
 
 // close puts the console back as it was.
@@ -157,7 +158,8 @@ func openSession(env Env, flagModel string, flagMaxTokens int) (session, int) {
 	return session{
 		client: env.newClient(key.Value()), store: store, model: model, maxTokens: maxTokens,
 		out: out, errc: errc,
-		restore: func() { undoErr(); undoOut() },
+		restore:  func() { undoErr(); undoOut() },
+		autosave: cfg.Autosave,
 	}, ExitOK
 }
 
