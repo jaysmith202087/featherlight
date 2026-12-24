@@ -65,6 +65,11 @@ type Config struct {
 	// empty), "always" or "never". The FEATHERLIGHT_COLOR and NO_COLOR
 	// environment variables take precedence.
 	Color string `json:"color,omitempty"`
+	// Autosave, when true, saves every chat to the chats folder after each
+	// reply, so nothing is lost if the laptop's battery dies. Off unless
+	// the user turns it on: by default nothing is kept on disk unless they
+	// type /save.
+	Autosave bool `json:"autosave,omitempty"`
 }
 
 // Default returns the settings used before anything is saved.

@@ -28,8 +28,9 @@ func runSetup(env Env) int {
 	show := fs.Bool("show", false, "show where settings are kept and which key is in use (masked)")
 	keyStdin := fs.Bool("key-stdin", false, "read the API key from standard input instead of asking (for scripts)")
 	forget := fs.Bool("forget-key", false, "delete the saved API key")
+	autosave := fs.String("autosave", "", "`on` or off: save every chat automatically after each reply")
 	fs.Usage = func() {
-		fmt.Fprintln(env.Stderr, "Usage: featherlight setup [--show | --key-stdin | --forget-key]")
+		fmt.Fprintln(env.Stderr, "Usage: featherlight setup [--show | --key-stdin | --forget-key | --autosave on|off]")
 		fmt.Fprintln(env.Stderr)
 		fmt.Fprintln(env.Stderr, "With no options, asks for your Anthropic API key and saves it so only")
 		fmt.Fprintln(env.Stderr, "you can read it. "+config.EnvAPIKey+", if set, is used instead of the saved key.")
@@ -53,13 +54,13 @@ func runSetup(env Env) int {
 		return ExitUsage
 	}
 	n := 0
-	for _, b := range []bool{*show, *keyStdin, *forget} {
+	for _, b := range []bool{*show, *keyStdin, *forget, *autosave != ""} {
 		if b {
 			n++
 		}
 	}
 	if n > 1 {
-		fmt.Fprintln(env.Stderr, "featherlight: use only one of --show, --key-stdin and --forget-key")
+		fmt.Fprintln(env.Stderr, "featherlight: use only one of --show, --key-stdin, --forget-key and --autosave")
 		return ExitUsage
 	}
 
@@ -75,6 +76,8 @@ func runSetup(env Env) int {
 		return setupForget(env, store)
 	case *keyStdin:
 		return setupKeyStdin(env, store)
+	case *autosave != "":
+		return setupAutosave(env, store, *autosave)
 	}
 	return setupWizard(env, store)
 }
@@ -133,7 +136,43 @@ func setupShow(env Env, store *config.Store) int {
 	fmt.Fprintf(w, "Model:           %s\n", model)
 	fmt.Fprintf(w, "Longest reply:   %d tokens\n", cfg.MaxTokens)
 	fmt.Fprintf(w, "Colors:          %s\n", describeColors(env, chooseColor(env.Getenv, cfg.Color)))
+	if cfg.Autosave {
+		fmt.Fprintln(w, "Autosave:        on (every chat is saved after each reply)")
+	} else {
+		fmt.Fprintln(w, "Autosave:        off (chats are saved only when you type /save)")
+	}
 	return code
+}
+
+// setupAutosave turns saving every chat automatically on or off.
+func setupAutosave(env Env, store *config.Store, value string) int {
+	var on bool
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "on", "yes", "true", "1":
+		on = true
+	case "off", "no", "false", "0":
+	default:
+		fmt.Fprintf(env.Stderr, "featherlight: --autosave takes on or off, not %q\n", value)
+		return ExitUsage
+	}
+	cfg, err := store.Load()
+	if err != nil {
+		fmt.Fprintln(env.Stderr, "featherlight:", err)
+		fmt.Fprintln(env.Stderr, "Fix or delete that file, then try again.")
+		return ExitError
+	}
+	cfg.Autosave = on
+	if err := store.Save(cfg); err != nil {
+		fmt.Fprintln(env.Stderr, "featherlight:", err)
+		return ExitError
+	}
+	if on {
+		fmt.Fprintf(env.Stdout, "Autosave is on: every chat is saved in %s after each reply.\n", store.ChatsDir())
+		fmt.Fprintln(env.Stdout, "Type /save <name> in a chat to give it a name. 'featherlight chats' lists them.")
+	} else {
+		fmt.Fprintln(env.Stdout, "Autosave is off: chats are saved only when you type /save.")
+	}
+	return ExitOK
 }
 
 func setupForget(env Env, store *config.Store) int {

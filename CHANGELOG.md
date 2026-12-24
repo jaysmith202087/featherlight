@@ -8,6 +8,22 @@ All notable changes to Featherlight are listed here. The format follows
 
 ### Added
 
+- Saved chats: `featherlight chats` lists them (newest first, with size;
+  `--all`), `chats show <chat>` prints one as Markdown, `chats export <chat>
+  [file]` writes a `.md` copy, `chats open <chat>` / `chats continue` carry
+  on. `featherlight chat --resume <number, name or path>` and `--continue`
+  (newest) open a saved chat at start-up (`--model`/`--system` override the
+  saved ones). `/export [name or path]` in a chat (alias `/md`), `/resume`
+  as an alias of `/load`.
+- Markdown export (`internal/chats.Markdown`): title, model and dates,
+  instructions as a quote, one heading per message; control characters
+  removed and unclosed code fences closed; CRLF line ends on Windows so
+  Notepad on Windows 7 shows it properly.
+- Autosave, off by default: `featherlight setup --autosave on|off` (shown
+  by `setup --show`) saves every chat after each reply; `/save <name>`
+  renames an autosaved chat instead of copying it; a failing autosave is
+  reported once and the chat goes on.
+
 - Chat commands: `/new` (start over), `/model` (list models, or switch for
   this chat), `/save [name or path]` and `/load [number, name or path]`
   (keep conversations as JSON files in the settings folder's `chats` folder

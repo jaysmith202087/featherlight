@@ -87,6 +87,7 @@ type command struct {
 func commands() []command {
 	return []command{
 		{name: "chat", summary: "Chat with Claude in this window (the default)", run: runChat},
+		{name: "chats", summary: "List, read, export and reopen saved chats", run: runChats},
 		{name: "ask", summary: "Ask Claude one question and print the reply", run: runAsk},
 		{name: "setup", summary: "Save your Anthropic API key and settings", run: runSetup},
 		{name: "models", summary: "List the Claude models and choose one", run: runModels},
@@ -213,6 +214,7 @@ func runHelp(env Env) int {
 	fmt.Fprintln(w, "  featherlight setup                 save your Anthropic API key")
 	fmt.Fprintln(w, "  featherlight                       chat with Claude (type /quit to leave)")
 	fmt.Fprintln(w, `  featherlight ask "your question"   ask one question`)
+	fmt.Fprintln(w, "  featherlight chat --continue       carry on with your last saved chat")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Add --help after a command for its options.")
 	fmt.Fprintln(w, "Project home: https://github.com/jaysmith202087/featherlight")

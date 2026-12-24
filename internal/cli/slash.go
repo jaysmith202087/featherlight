@@ -1,12 +1,10 @@
 package cli
 
 import (
-	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -32,7 +30,8 @@ func slashCommands() []slashCommand {
 		{"new", []string{"reset"}, "", "start a new conversation", (*chat).cmdNew},
 		{"model", []string{"models"}, "[name]", "show the models, or switch model for this chat", (*chat).cmdModel},
 		{"save", nil, "[name]", "save this conversation (again: update it)", (*chat).cmdSave},
-		{"load", []string{"open"}, "[name]", "list saved conversations, or open one", (*chat).cmdLoad},
+		{"load", []string{"open", "resume"}, "[name]", "list saved conversations, or open one", (*chat).cmdLoad},
+		{"export", []string{"md"}, "[name]", "save this conversation as a Markdown (.md) file", (*chat).cmdExport},
 		{"clear", []string{"cls"}, "", "clear the screen (the conversation goes on)", (*chat).cmdClear},
 		{"cost", []string{"usage", "tokens"}, "", "show the tokens used so far", (*chat).cmdCost},
 		{"quit", []string{"exit", "bye", "q"}, "", "leave (or press Ctrl-D; Ctrl-Z then Enter on Windows)", (*chat).cmdQuit},
@@ -225,7 +224,8 @@ func (c *chat) reset() {
 	c.system = c.startSystem
 	c.file, c.title = "", ""
 	c.created = time.Time{}
-	c.dirty = false
+	c.dirty, c.autoFile = false, false
+	c.exported = ""
 }
 
 func (c *chat) cmdClear(arg string) bool {
@@ -354,14 +354,7 @@ func groupDigits(n int) string {
 func (c *chat) chatsDir() string { return c.sess.store.ChatsDir() }
 
 // home is the user's home folder, for "~" in paths ("" if unknown).
-func (c *chat) home() string {
-	if runtime.GOOS == "windows" {
-		if h := c.env.Getenv("USERPROFILE"); h != "" {
-			return h
-		}
-	}
-	return c.env.Getenv("HOME")
-}
+func (c *chat) home() string { return homeDir(c.env) }
 
 // pathFor turns what the user typed after /save or /load into a file path:
 // a path when it looks like one, otherwise a name in the chats folder.
@@ -401,31 +394,81 @@ func (c *chat) cmdSave(arg string) bool {
 	default:
 		path = c.freshPath()
 	}
+	old, wasAuto := c.file, c.autoFile
+	first := c.file == "" || c.autoFile
+	if err := c.write(path); err != nil {
+		c.errorf("couldn't save the conversation: %v", err)
+		return false
+	}
+	c.autoFile = false
+	if wasAuto && old != "" && old != path {
+		// Saved under a name: the file autosave picked isn't needed any more.
+		os.Remove(old)
+	}
+	fmt.Fprintf(out, "Saved %d messages to %s\n", len(c.history), path)
+	if first && !c.sess.autosave {
+		fmt.Fprintln(out, "Type /save again later to update it. /load lists your saved chats.")
+	} else if first {
+		fmt.Fprintln(out, "Autosave will keep it up to date. /load lists your saved chats.")
+	}
+	return false
+}
+
+// chatFile returns the conversation as a chat file's contents.
+func (c *chat) chatFile() *chats.Chat {
 	now := c.env.now()
 	created := c.created
 	if created.IsZero() {
 		created = now
 	}
 	title := c.title
-	if title == "" {
+	if title == "" && len(c.history) > 0 {
 		title = chats.Title(c.history[0].Content[0].Text, 60)
 	}
-	ch := &chats.Chat{
+	return &chats.Chat{
 		Title: title, Model: c.sess.model, System: c.system,
 		Created: created.UTC(), Updated: now.UTC(),
 		Messages: c.history,
 	}
+}
+
+// write saves the conversation at path and remembers it as this chat's
+// file.
+func (c *chat) write(path string) error {
+	ch := c.chatFile()
 	if err := chats.Save(path, ch); err != nil {
-		c.errorf("couldn't save the conversation: %v", err)
-		return false
+		return err
 	}
-	first := c.file == ""
-	c.file, c.title, c.created, c.dirty = path, title, created, false
-	fmt.Fprintf(out, "Saved %d messages to %s\n", len(c.history), path)
+	c.file, c.title, c.created, c.dirty = path, ch.Title, ch.Created, false
+	return nil
+}
+
+// autosave saves the conversation after a reply when the "autosave"
+// setting is on: to its file, or the first time to a new file named from
+// the date and first words. A problem is reported once, not after every
+// reply.
+func (c *chat) autosave() {
+	if !c.sess.autosave || len(c.history) == 0 || !c.dirty {
+		return
+	}
+	path, first := c.file, false
+	if path == "" {
+		path, first = c.freshPath(), true
+	}
+	if err := c.write(path); err != nil {
+		if !c.autosaveFailed {
+			c.autosaveFailed = true
+			c.errorf("autosave failed: %v. Type /save to try again.", err)
+		}
+		return
+	}
+	c.autosaveFailed = false
 	if first {
-		fmt.Fprintln(out, "Type /save again later to update it. /load lists your saved chats.")
+		c.autoFile = true
+		if c.in.interactive {
+			fmt.Fprintf(c.env.Stderr, "(Autosave: this chat is saved in %s. Type /save <name> to name it.)\n", path)
+		}
 	}
-	return false
 }
 
 // freshPath picks a file name for a chat saved without a name: the date,
@@ -449,7 +492,6 @@ func fileExists(p string) bool {
 const maxListed = 20
 
 func (c *chat) cmdLoad(arg string) bool {
-	out := c.env.Stdout
 	if arg == "" {
 		return c.listChats()
 	}
@@ -463,16 +505,22 @@ func (c *chat) cmdLoad(arg string) bool {
 	}
 	ch, err := chats.Load(path)
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			c.errorf("there is no saved chat called %q. Type /load to see the list.", arg)
-		} else {
-			c.errorf("couldn't open the chat: %v", err)
-		}
+		c.errorf("%s", explainLoad(err, arg, "/load"))
 		return false
 	}
+	c.open(path, ch, true)
+	return false
+}
+
+// open makes the chat saved at path the current conversation and says so,
+// showing the last exchange. switchModel is false when --model was given on
+// the command line, which wins over the model the chat was saved with.
+func (c *chat) open(path string, ch *chats.Chat, switchModel bool) {
+	out := c.env.Stdout
 	c.history = ch.Messages
 	c.system = ch.System
 	c.file, c.title, c.created, c.dirty = path, ch.Title, ch.Created, false
+	c.autoFile = false
 	if len(c.history) == 0 {
 		c.created = time.Time{}
 	}
@@ -481,7 +529,7 @@ func (c *chat) cmdLoad(arg string) bool {
 		when = ", saved " + ch.Updated.Local().Format("2006-01-02 15:04")
 	}
 	fmt.Fprintf(out, "Opened %s (%d messages%s).\n", strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)), len(ch.Messages), when)
-	if ch.Model != "" && ch.Model != c.sess.model {
+	if switchModel && ch.Model != "" && ch.Model != c.sess.model {
 		c.sess.model = ch.Model
 		fmt.Fprintf(out, "Using %s, the model this chat was saved with. Type /model to change it.\n", ch.Model)
 	}
@@ -493,38 +541,16 @@ func (c *chat) cmdLoad(arg string) bool {
 		c.show(chatPrompt, sgrYou, c.history[n-2].Content[0].Text)
 		c.show(replyLabel, sgrClaude, c.history[n-1].Content[0].Text)
 	}
-	return false
 }
 
 // loadPath finds the file /load should open: a number from the last list,
 // a path, or a name in the chats folder.
 func (c *chat) loadPath(arg string) (string, error) {
-	if n, err := strconv.Atoi(arg); err == nil {
-		if c.listed == nil {
-			l, lerr := chats.List(c.chatsDir())
-			if lerr != nil {
-				return "", lerr
-			}
-			c.listed = l
-		}
-		if n >= 1 && n <= len(c.listed) && n <= maxListed {
-			return c.listed[n-1].Path, nil
-		}
-		// A chat may really be called "3".
-		if p := filepath.Join(c.chatsDir(), arg+chats.Ext); fileExists(p) {
-			return p, nil
-		}
-		return "", fmt.Errorf("there is no chat number %d. Type /load to see the list", n)
+	p, err := resolveChat(c.chatsDir(), c.home(), arg, c.listed)
+	if err != nil && strings.Contains(err.Error(), "the list has") {
+		return "", fmt.Errorf("%v. Type /load to see the list", err)
 	}
-	if chats.IsPath(arg) {
-		return c.pathFor(arg)
-	}
-	n, err := chats.FileName(arg)
-	if err != nil {
-		return "", err
-	}
-	p, _ := chats.Find(c.chatsDir(), n)
-	return p, nil
+	return p, err
 }
 
 // listChats prints the saved chats, newest first, numbered for /load.
@@ -543,25 +569,61 @@ func (c *chat) listChats() bool {
 		return false
 	}
 	fmt.Fprintf(out, "Saved chats, newest first (in %s):\n", dir)
-	shown := l
-	if len(shown) > maxListed {
-		shown = shown[:maxListed]
-	}
-	numW := len(strconv.Itoa(len(shown)))
-	for i, e := range shown {
-		mark := " "
-		if e.Path == c.file {
-			mark = "*"
-		}
-		fmt.Fprintf(out, "%s %*d  %s  %s\n", mark, numW, i+1, e.Updated.Local().Format("2006-01-02 15:04"), c.printable(e.Name))
-	}
+	printChatList(out, l, false, c.file, c.printable)
 	if len(l) > maxListed {
-		fmt.Fprintf(out, "  ... and %d older ones (open them by name).\n", len(l)-maxListed)
+		fmt.Fprintf(out, "  ... and %d older ones (open them by name, or see 'featherlight chats --all').\n", len(l)-maxListed)
 	}
 	if c.file != "" {
 		fmt.Fprintln(out, "* = this conversation")
 	}
 	fmt.Fprintln(out, "Type /load <number or name> to open one.")
+	return false
+}
+
+func (c *chat) cmdExport(arg string) bool {
+	out := c.env.Stdout
+	if len(c.history) == 0 {
+		fmt.Fprintln(out, "Nothing to export yet: send a message first.")
+		return false
+	}
+	var path string
+	switch {
+	case arg != "":
+		if chats.IsPath(arg) {
+			p, err := chats.ExpandPathExt(arg, c.home(), chats.MarkdownExt)
+			if err != nil {
+				c.errorf("%v", err)
+				return false
+			}
+			path = p
+		} else {
+			n, err := chats.FileName(strings.TrimSuffix(arg, chats.MarkdownExt))
+			if err != nil {
+				c.errorf("%v", err)
+				return false
+			}
+			path = filepath.Join(c.chatsDir(), strings.TrimSuffix(n, chats.Ext)+chats.MarkdownExt)
+		}
+		if path != c.exported && fileExists(path) && !c.confirmed("export "+path) {
+			fmt.Fprintf(out, "There is already a file at %s.\n", path)
+			fmt.Fprintf(out, "Type /export %s again to replace it, or choose another name.\n", arg)
+			return false
+		}
+	case c.file != "":
+		path = markdownPathFor(c.file)
+	default:
+		name := chats.AutoName(c.env.now(), c.history[0].Content[0].Text)
+		path = filepath.Join(c.chatsDir(), strings.TrimSuffix(name, chats.Ext)+chats.MarkdownExt)
+	}
+	if err := writeMarkdown(path, c.chatFile()); err != nil {
+		c.errorf("couldn't export the conversation: %v", err)
+		return false
+	}
+	c.exported = path
+	fmt.Fprintf(out, "Exported %d messages as Markdown to %s\n", len(c.history), path)
+	if c.file == "" {
+		fmt.Fprintln(out, "(That's a copy for reading. Type /save to keep the conversation so you can carry on later.)")
+	}
 	return false
 }
 

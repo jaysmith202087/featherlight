@@ -20,8 +20,28 @@ You: /quit
 Bye!
 ```
 
-Nothing is saved unless you type `/save`. Next time, `/load netbook` picks
-the conversation up where you left off.
+Nothing is saved unless you type `/save` (or turn on autosave, below).
+Next time, `/load netbook` picks the conversation up where you left off, or
+start Featherlight with `featherlight chat --continue` to carry on with the
+newest saved chat.
+
+## Saved chats
+
+| Do this | With |
+| --- | --- |
+| Carry on with your newest saved chat | `featherlight chat --continue` (also `featherlight chats continue`) |
+| Carry on with any saved chat | `featherlight chat --resume <number or name>`, `featherlight chats open 2`, or `/load` inside a chat |
+| See your saved chats | `featherlight chats` (newest 20; `--all` for every one) |
+| Read one in the terminal | `featherlight chats show 1` (Markdown; pipe it to `less` or `more`) |
+| Save a Markdown copy | `/export` in a chat, or `featherlight chats export 1 [file.md]` |
+| Save every chat automatically | `featherlight setup --autosave on` (off again: `--autosave off`) |
+
+`--resume` brings back the chat's model and instructions; `--model` or
+`--system` on the same command line win over the saved ones. With autosave
+on, each chat is saved after every reply (also a reply you stopped), first
+under the date and first words; `/save <name>` then renames it rather than
+leaving a copy behind. Autosave is off by default so nothing lands on disk
+unless you want it to. More about the files: [CHATS.md](CHATS.md).
 
 ## Replies
 
@@ -67,7 +87,9 @@ Type these at the `You:` prompt.
 | `/save` | Save the conversation. The first time it is named after the date and your first message; after that `/save` updates the same file. |
 | `/save <name>` | Save under a name (`/save Trip plans`), or to a path (`/save ~/usb/trip.json`, `/save D:\backup\trip`). |
 | `/load` (also `/open`) | List your saved chats, newest first, numbered. |
-| `/load <number or name>` | Open a saved chat and carry on: `/load 2`, `/load trip plans` (any case), or a path. The last exchange is shown, and the chat's model and instructions come back with it. |
+| `/load <number or name>` (also `/resume`) | Open a saved chat and carry on: `/load 2`, `/load trip plans` (any case), or a path. The last exchange is shown, and the chat's model and instructions come back with it. |
+| `/export` (also `/md`) | Save a Markdown copy of the conversation for reading, printing or sharing: next to the saved chat (`Trip plans.md`), or named from the date and first words if the chat isn't saved. |
+| `/export <name or path>` | Export under a name in the chats folder, or to a path (`/export ~/Documents/trip`; `.md` is added). Asks before replacing another file. |
 | `/clear` (also `/cls`) | Clear the screen. The conversation goes on (use `/new` to start over). |
 | `/cost` (also `/usage`, `/tokens`) | Show the tokens sent and received since you started Featherlight, and for the last reply. |
 | `/quit` (also `/exit`, `/bye`, `/q`) | Leave. |

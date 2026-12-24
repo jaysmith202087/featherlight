@@ -44,7 +44,10 @@ piping: [docs/ASK.md](docs/ASK.md).
 Building from `main`? Run `featherlight` with no arguments to chat: Claude
 remembers the conversation, arrow keys edit your line, Up brings back earlier
 messages, Ctrl-C stops a reply without leaving, and `/quit` leaves.
-`/save` keeps a conversation and `/load` picks it up later; `/model` switches
+`/save` keeps a conversation and `/load` (or `featherlight chat --continue`)
+picks it up later; `featherlight chats` lists saved chats, `/export` writes a
+Markdown copy, and `featherlight setup --autosave on` saves every chat for
+you. `/model` switches
 model, `/new` starts over and `/cost` shows the tokens used. See
 [docs/CHAT.md](docs/CHAT.md). Colors show where the console supports them
 (plain text on the Windows 7 console), and characters the console can't
