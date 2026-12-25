@@ -13,6 +13,7 @@ import (
 
 	"github.com/jaysmith202087/featherlight/internal/api"
 	"github.com/jaysmith202087/featherlight/internal/config"
+	"github.com/jaysmith202087/featherlight/internal/cost"
 	"github.com/jaysmith202087/featherlight/internal/models"
 )
 
@@ -140,6 +141,16 @@ func setupShow(env Env, store *config.Store) int {
 		fmt.Fprintln(w, "Autosave:        on (every chat is saved after each reply)")
 	} else {
 		fmt.Fprintln(w, "Autosave:        off (chats are saved only when you type /save)")
+	}
+	if cfg.SpendingCap > 0 {
+		fmt.Fprintf(w, "Spending cap:    %s a month (warning only; 'featherlight cost' shows spending)\n", cost.FormatUSD(cfg.SpendingCap))
+	} else {
+		fmt.Fprintln(w, "Spending cap:    none (set one with 'featherlight cost --cap 5')")
+	}
+	if cfg.HideCost {
+		fmt.Fprintln(w, "Cost line:       off (type /cost in a chat to see tokens and cost)")
+	} else {
+		fmt.Fprintln(w, "Cost line:       on (tokens and estimated cost after each chat reply)")
 	}
 	return code
 }

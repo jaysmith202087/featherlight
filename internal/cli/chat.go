@@ -36,7 +36,7 @@ func chatUsage(e io.Writer, fs *flag.FlagSet) {
 	fmt.Fprintln(e, "Enter; Claude remembers everything said earlier in the conversation.")
 	fmt.Fprintln(e, "Press Ctrl-C to stop a reply early; the chat goes on.")
 	fmt.Fprintln(e, "Type /help for the commands: /save keeps the conversation, /load opens a")
-	fmt.Fprintln(e, "saved one, /model switches model, /new starts over, /cost shows tokens used.")
+	fmt.Fprintln(e, "saved one, /model switches model, /new starts over, /cost shows tokens and cost.")
 	fmt.Fprintln(e, "Type /quit or press Ctrl-D (Ctrl-Z then Enter on Windows) to leave.")
 	fmt.Fprintln(e, "Nothing is saved unless you type /save, or turn on autosave with")
 	fmt.Fprintln(e, "'featherlight setup --autosave on'.")
@@ -179,12 +179,27 @@ type chat struct {
 	// Tokens used since the program started, for /cost.
 	usage, lastUsage api.Usage
 	replies          int
+	// Estimated cost since the program started (replies with a known
+	// price) and of the last reply; unpriced counts replies from models
+	// with no price.
+	costUSD, lastCost float64
+	lastPriced        bool
+	unpriced          int
+	// capOK is set once the user chose to go on past the spending cap.
+	capOK bool
 }
 
 func (c *chat) run() int {
 	out := c.env.Stdout
 	if c.in.interactive {
-		fmt.Fprintf(out, "Featherlight chat with %s. Type /help for help, /quit to leave.\n\n", c.sess.model)
+		fmt.Fprintf(out, "Featherlight chat with %s. Type /help for help, /quit to leave.\n", c.sess.model)
+		if m := c.sess.meter; m != nil {
+			m.startMonth()
+			if w := m.capWarning(); w != "" {
+				fmt.Fprintln(c.env.Stderr, c.sess.errc.paint(sgrError, w))
+			}
+		}
+		fmt.Fprintln(out)
 	}
 	prompt := c.sess.out.paint(sgrYou, strings.TrimSpace(chatPrompt)) + " "
 	for {
@@ -216,6 +231,9 @@ func (c *chat) run() int {
 			return c.bye()
 		}
 		if handled {
+			continue
+		}
+		if c.overCapHold(send) {
 			continue
 		}
 		c.turn(send)
@@ -300,7 +318,7 @@ func (c *chat) turn(text string) {
 	reply := ""
 	if resp != nil {
 		reply = resp.Text()
-		c.addUsage(resp.Usage)
+		c.addUsage(nonEmpty(resp.Model, req.Model), resp.Usage)
 	}
 	if err != nil && ctx.Err() != nil && errors.Is(err, context.Canceled) {
 		c.stopped(reply)
@@ -334,6 +352,7 @@ func (c *chat) turn(text string) {
 		c.dirty = true
 		c.autosave()
 	}
+	c.costNotes()
 	fmt.Fprintln(env.Stdout)
 }
 
@@ -356,6 +375,7 @@ func (c *chat) stopped(partial string) {
 			fmt.Fprintln(env.Stderr, "(Stopped before Claude replied.)")
 		}
 	}
+	c.costNotes()
 	fmt.Fprintln(env.Stdout)
 }
 

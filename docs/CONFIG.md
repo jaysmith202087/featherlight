@@ -44,13 +44,19 @@ The folder holds:
 - `config.json` — settings, safe to share in a bug report (it never contains
   the key). Fields: `version`, `model` (empty means Featherlight's default),
   `max_tokens` (the longest reply to ask for; default 1024), `color`
-  (`auto`, `always` or `never`; see [TERMINAL.md](TERMINAL.md)). If the file gets
+  (`auto`, `always` or `never`; see [TERMINAL.md](TERMINAL.md)), `autosave`,
+  `spending_cap_usd` and `hide_cost` (see [COST.md](COST.md)). If the file gets
   damaged, `featherlight setup` moves it to `config.json.broken` and writes
   fresh defaults.
 - `api-key` — the key, on one line. Only the first line is used, so a note
   added below it in a text editor is ignored.
 - `models.json` — the saved list of models (see [MODELS.md](MODELS.md)). Safe
   to delete; it is fetched again when needed.
+- `spending.json` — estimated spending per month (numbers only), for
+  `featherlight cost` and the spending cap. Safe to delete (the totals start
+  again). `prices.json`, if you created it with `featherlight cost
+  --edit-prices`, holds your own prices. See [COST.md](COST.md).
+- `chats/` — saved conversations (see [CHATS.md](CHATS.md)).
 
 ## How the key is protected
 

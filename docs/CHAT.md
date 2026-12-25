@@ -91,7 +91,7 @@ Type these at the `You:` prompt.
 | `/export` (also `/md`) | Save a Markdown copy of the conversation for reading, printing or sharing: next to the saved chat (`Trip plans.md`), or named from the date and first words if the chat isn't saved. |
 | `/export <name or path>` | Export under a name in the chats folder, or to a path (`/export ~/Documents/trip`; `.md` is added). Asks before replacing another file. |
 | `/clear` (also `/cls`) | Clear the screen. The conversation goes on (use `/new` to start over). |
-| `/cost` (also `/usage`, `/tokens`) | Show the tokens sent and received since you started Featherlight, and for the last reply. |
+| `/cost` (also `/usage`, `/tokens`) | Show the tokens sent and received since you started Featherlight and for the last reply, their estimated cost, the current model's prices, and this month's estimated total and cap. |
 | `/quit` (also `/exit`, `/bye`, `/q`) | Leave. |
 
 Commands don't care about upper or lower case. A mistyped command gets a
@@ -118,10 +118,14 @@ folder to back up your chats or move them to another computer. The file
 format is described in [CHATS.md](CHATS.md).
 
 **Tokens and cost.** Every message sends the whole conversation so far, so
-long chats use more tokens per message; `/cost` shows how many. Prices per
-token depend on the model (see <https://www.anthropic.com/pricing>); your
-exact spending is on the Usage page of <https://console.anthropic.com>.
-A built-in cost estimate and a spending cap are planned.
+long chats use more tokens per message. After each reply a dim line such as
+`(1,204 in, 310 out, about $0.0028)` shows what it used and the estimated
+price; `/cost` shows the totals. If you set a monthly spending cap
+(`featherlight cost --cap 5`), the chat warns at 80% and when it is reached,
+and once it is reached holds your next message until you send it again
+(Up, then Enter). Turn the line off with `featherlight cost --line off`.
+These are estimates; your exact spending is on the Usage page of
+<https://console.anthropic.com>. Details: [COST.md](COST.md).
 
 ## Editing keys
 

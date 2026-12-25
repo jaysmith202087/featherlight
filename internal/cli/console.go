@@ -29,6 +29,7 @@ const (
 	sgrYou    = "1;32" // bold green
 	sgrClaude = "1;35" // bold magenta
 	sgrError  = "31"   // red
+	sgrNote   = "2"    // dim (plain where unsupported)
 )
 
 // console says how to print to one output stream.

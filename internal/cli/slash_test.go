@@ -342,7 +342,10 @@ func TestSlashCost(t *testing.T) {
 		t.Errorf("empty cost:\n%s", out)
 	}
 	// stream_ok.sse reports 12 input and 21 output tokens per reply.
-	for _, want := range []string{"(2 replies)", "sent to Claude:    24", "written by Claude: 42", "Last reply: 12 sent, 21 written."} {
+	// Haiku 4.5 costs $1 / $5 per million: 24*1 + 42*5 = $0.000234.
+	for _, want := range []string{"(2 replies)", "sent to Claude:    24", "written by Claude: 42",
+		"estimated cost:    $0.0002", "Last reply: 12 sent, 21 written, about $0.0001.",
+		"$1 per million tokens sent, $5 per million written", "This month on this computer: about $0.0002"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("cost output lacks %q:\n%s", want, out)
 		}
