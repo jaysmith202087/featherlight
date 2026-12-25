@@ -70,6 +70,15 @@ type Config struct {
 	// the user turns it on: by default nothing is kept on disk unless they
 	// type /save.
 	Autosave bool `json:"autosave,omitempty"`
+	// SpendingCap is a monthly budget in US dollars for Featherlight's own
+	// cost estimates (0: none). Featherlight warns when this month's
+	// estimated spending reaches 80% of it and again when it is reached.
+	// It is a warning, not a hard limit: the Anthropic Console's spend
+	// limit is the real one.
+	SpendingCap float64 `json:"spending_cap_usd,omitempty"`
+	// HideCost turns off the short tokens-and-cost line shown after each
+	// reply in an interactive chat. /cost still works.
+	HideCost bool `json:"hide_cost,omitempty"`
 }
 
 // Default returns the settings used before anything is saved.
@@ -213,6 +222,9 @@ func (s *Store) Load() (Config, error) {
 	}
 	if c.MaxTokens <= 0 {
 		c.MaxTokens = DefaultMaxTokens
+	}
+	if c.SpendingCap < 0 || c.SpendingCap != c.SpendingCap {
+		c.SpendingCap = 0 // a negative or NaN cap means none
 	}
 	c.Version = CurrentVersion
 	return c, nil

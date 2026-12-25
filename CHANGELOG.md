@@ -8,6 +8,21 @@ All notable changes to Featherlight are listed here. The format follows
 
 ### Added
 
+- Cost meter (`internal/cost`): every reply is priced from the token counts
+  Claude reports and a price list (built in, copied from Anthropic's pricing
+  page on 2026-12-25; longest-prefix match on model IDs; prompt-cache and
+  Haiku 5.5 long-prompt prices). A dim `(1,204 in, 310 out, about $0.0028)`
+  line after each reply in an interactive chat (`featherlight cost --line
+  off` hides it); `/cost` shows session totals, the last reply, the model's
+  prices and this month's total; `ask --usage` adds the estimate.
+- `featherlight cost`: this month's and earlier months' estimated spending
+  (kept as totals only in `spending.json`), `--prices` (the price list),
+  `--edit-prices` (creates `prices.json`, laid over the built-in prices,
+  with line-numbered errors and a fallback to built-in prices), `--cap
+  DOLLARS|off`, `--line on|off`, `--reset`.
+- Monthly spending cap (`spending_cap_usd`): a warning at 80% and at 100%;
+  once reached, an interactive chat holds the next message until it is sent
+  again. `setup --show` shows the cap and the cost line setting.
 - Saved chats: `featherlight chats` lists them (newest first, with size;
   `--all`), `chats show <chat>` prints one as Markdown, `chats export <chat>
   [file]` writes a `.md` copy, `chats open <chat>` / `chats continue` carry

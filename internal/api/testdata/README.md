@@ -19,6 +19,7 @@ whole, one byte at a time, and with CRLF or CR line endings.
 | File | What it covers |
 |---|---|
 | `stream_ok.sse` | A normal reply with a ping, multi-byte UTF-8 and emoji, a newline inside a delta, and usage in `message_delta`. |
+| `stream_unpriced.sse` | `stream_ok.sse` from a made-up model (`claude-future-9`) that has no price, for the cost meter. |
 | `stream_thinking.sse` | A thinking block (with a signature delta) before the text, an unknown future event type, and cache usage. |
 | `stream_max_tokens.sse` | A reply cut off at the length limit. |
 | `stream_error_overloaded.sse` | An `error` event part-way through. |

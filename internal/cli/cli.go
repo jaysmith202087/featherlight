@@ -91,6 +91,7 @@ func commands() []command {
 		{name: "ask", summary: "Ask Claude one question and print the reply", run: runAsk},
 		{name: "setup", summary: "Save your Anthropic API key and settings", run: runSetup},
 		{name: "models", summary: "List the Claude models and choose one", run: runModels},
+		{name: "cost", summary: "Show estimated spending, prices and the spending cap", run: runCost},
 		{name: "help", aliases: []string{"-h", "--help", "-help"}, summary: "Show this help", run: runHelp},
 		{name: "version", aliases: []string{"-v", "--version", "-version"}, summary: "Print version and build details", run: runVersion},
 	}

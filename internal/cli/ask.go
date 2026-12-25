@@ -12,6 +12,7 @@ import (
 
 	"github.com/jaysmith202087/featherlight/internal/api"
 	"github.com/jaysmith202087/featherlight/internal/config"
+	"github.com/jaysmith202087/featherlight/internal/cost"
 	"github.com/jaysmith202087/featherlight/internal/models"
 	"github.com/jaysmith202087/featherlight/internal/term"
 	"github.com/jaysmith202087/featherlight/internal/textin"
@@ -64,7 +65,7 @@ func runAsk(env Env) int {
 	fs.IntVar(&opt.maxTokens, "max-tokens", 0, "longest reply to ask for, in tokens (default: your setting, normally 1024)")
 	fs.StringVar(&opt.system, "system", "", "instructions for Claude, for example \"Answer in Spanish\"")
 	fs.BoolVar(&opt.noStream, "no-stream", false, "wait for the whole reply instead of showing it as it arrives")
-	fs.BoolVar(&opt.usage, "usage", false, "print the tokens used after the reply (on stderr)")
+	fs.BoolVar(&opt.usage, "usage", false, "print the tokens used and the estimated cost after the reply (on stderr)")
 	fs.Usage = func() { askUsage(env.Stderr, fs) }
 
 	words, err := parseInterspersed(fs, env.Args)
@@ -95,6 +96,14 @@ func runAsk(env Env) int {
 		System:    strings.TrimSpace(opt.system),
 	}
 	defer sess.close()
+	if sess.meter != nil {
+		sess.meter.startMonth()
+		// Near or over the cap already: say so, but ask anyway (there is
+		// nobody to confirm on a one-shot command).
+		if w := sess.meter.capWarning(); w != "" {
+			fmt.Fprintln(env.Stderr, w)
+		}
+	}
 	return sendAsk(env, sess, req, opt)
 }
 
@@ -108,6 +117,8 @@ type session struct {
 	out, errc console // how to print to stdout and stderr
 	restore   func()  // undoes console changes; never nil after openSession
 	autosave  bool    // the "autosave" setting
+	meter     *meter  // prices replies and keeps the monthly total
+	showCost  bool    // show tokens and cost after each chat reply
 }
 
 // close puts the console back as it was.
@@ -160,6 +171,8 @@ func openSession(env Env, flagModel string, flagMaxTokens int) (session, int) {
 		out: out, errc: errc,
 		restore:  func() { undoErr(); undoOut() },
 		autosave: cfg.Autosave,
+		meter:    newMeter(env, store, cfg),
+		showCost: !cfg.HideCost,
 	}, ExitOK
 }
 
@@ -346,9 +359,27 @@ func sendAsk(env Env, sess session, req api.MessageRequest, opt askOptions) int 
 			fmt.Fprintf(env.Stderr, "Ask again with a larger --max-tokens (this time: %d).\n", req.MaxTokens)
 		}
 	}
+	model := nonEmpty(resp.Model, req.Model)
+	usd, priced := 0.0, false
+	if sess.meter != nil {
+		var problem string
+		usd, priced, problem = sess.meter.record(model, resp.Usage)
+		if problem != "" {
+			fmt.Fprintln(env.Stderr, "warning:", problem)
+		}
+	}
 	if opt.usage {
 		u := resp.Usage
-		fmt.Fprintf(env.Stderr, "Model: %s. Tokens: %d in, %d out.\n", nonEmpty(resp.Model, req.Model), u.InputTokens+u.CacheReadInputTokens+u.CacheCreationInputTokens, u.OutputTokens)
+		fmt.Fprintf(env.Stderr, "Model: %s. Tokens: %d in, %d out.", model, u.InputTokens+u.CacheReadInputTokens+u.CacheCreationInputTokens, u.OutputTokens)
+		if priced {
+			fmt.Fprintf(env.Stderr, " Estimated cost: %s.", cost.FormatUSD(usd))
+		}
+		fmt.Fprintln(env.Stderr)
+	}
+	if sess.meter != nil {
+		if w := sess.meter.capWarning(); w != "" {
+			fmt.Fprintln(env.Stderr, w)
+		}
 	}
 	return ExitOK
 }

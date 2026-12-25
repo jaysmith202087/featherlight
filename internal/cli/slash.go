@@ -11,6 +11,7 @@ import (
 
 	"github.com/jaysmith202087/featherlight/internal/api"
 	"github.com/jaysmith202087/featherlight/internal/chats"
+	"github.com/jaysmith202087/featherlight/internal/cost"
 	"github.com/jaysmith202087/featherlight/internal/term"
 )
 
@@ -33,7 +34,7 @@ func slashCommands() []slashCommand {
 		{"load", []string{"open", "resume"}, "[name]", "list saved conversations, or open one", (*chat).cmdLoad},
 		{"export", []string{"md"}, "[name]", "save this conversation as a Markdown (.md) file", (*chat).cmdExport},
 		{"clear", []string{"cls"}, "", "clear the screen (the conversation goes on)", (*chat).cmdClear},
-		{"cost", []string{"usage", "tokens"}, "", "show the tokens used so far", (*chat).cmdCost},
+		{"cost", []string{"usage", "tokens"}, "", "show the tokens used and estimated cost", (*chat).cmdCost},
 		{"quit", []string{"exit", "bye", "q"}, "", "leave (or press Ctrl-D; Ctrl-Z then Enter on Windows)", (*chat).cmdQuit},
 	}
 }
@@ -300,38 +301,119 @@ func modelLabel(id, name string) string {
 
 func (c *chat) cmdCost(string) bool {
 	out := c.env.Stdout
+	m := c.sess.meter
 	if c.replies == 0 {
 		fmt.Fprintln(out, "No tokens used yet: nothing has been sent to Claude.")
+		c.monthLine()
 		return false
 	}
 	u := c.usage
-	plural := "ies"
-	if c.replies == 1 {
-		plural = "y"
-	}
-	fmt.Fprintf(out, "Tokens used since you started Featherlight (%d repl%s):\n", c.replies, plural)
-	in := u.InputTokens + u.CacheCreationInputTokens + u.CacheReadInputTokens
-	fmt.Fprintf(out, "  sent to Claude:    %s  (each message resends the conversation so far)\n", groupDigits(in))
+	fmt.Fprintf(out, "Since you started Featherlight (%d %s):\n", c.replies, plural(c.replies, "reply", "replies"))
+	fmt.Fprintf(out, "  sent to Claude:    %s tokens  (each message resends the conversation so far)\n", groupDigits(cost.PromptTokens(u)))
 	if u.CacheReadInputTokens > 0 || u.CacheCreationInputTokens > 0 {
 		fmt.Fprintf(out, "    of which cached: %s read, %s written\n", groupDigits(u.CacheReadInputTokens), groupDigits(u.CacheCreationInputTokens))
 	}
-	fmt.Fprintf(out, "  written by Claude: %s\n", groupDigits(u.OutputTokens))
+	fmt.Fprintf(out, "  written by Claude: %s tokens\n", groupDigits(u.OutputTokens))
+	if c.replies > c.unpriced {
+		fmt.Fprintf(out, "  estimated cost:    %s", cost.FormatUSD(c.costUSD))
+		if c.unpriced > 0 {
+			fmt.Fprintf(out, " (plus %d %s from a model with no price)", c.unpriced, plural(c.unpriced, "reply", "replies"))
+		}
+		fmt.Fprintln(out)
+	} else {
+		fmt.Fprintf(out, "  estimated cost:    unknown: %s has no price in the list ('featherlight cost --edit-prices' to add it)\n", c.sess.model)
+	}
 	l := c.lastUsage
-	fmt.Fprintf(out, "Last reply: %s sent, %s written.\n",
-		groupDigits(l.InputTokens+l.CacheCreationInputTokens+l.CacheReadInputTokens), groupDigits(l.OutputTokens))
-	fmt.Fprintln(out, "Prices per token depend on the model: https://www.anthropic.com/pricing")
-	fmt.Fprintln(out, "Your exact spending is at https://console.anthropic.com (Usage).")
+	fmt.Fprintf(out, "Last reply: %s sent, %s written", groupDigits(cost.PromptTokens(l)), groupDigits(l.OutputTokens))
+	if c.lastPriced {
+		fmt.Fprintf(out, ", about %s", cost.FormatUSD(c.lastCost))
+	}
+	fmt.Fprintln(out, ".")
+	if m != nil {
+		if p, ok := m.prices.Lookup(c.sess.model); ok {
+			fmt.Fprintf(out, "Prices for %s: %s per million tokens sent, %s per million written.\n",
+				c.sess.model, cost.FormatRate(p.Input), cost.FormatRate(p.Output))
+		}
+	}
+	c.monthLine()
+	fmt.Fprintln(out, "Estimates only; your real bill is at https://console.anthropic.com (Usage).")
 	return false
 }
 
-// addUsage counts the tokens of one reply (also a stopped one).
-func (c *chat) addUsage(u api.Usage) {
+// monthLine shows this month's estimated total and the cap, if any.
+func (c *chat) monthLine() {
+	m := c.sess.meter
+	if m == nil {
+		return
+	}
+	m.startMonth()
+	out := c.env.Stdout
+	fmt.Fprintf(out, "This month on this computer: about %s", cost.FormatUSD(m.month.USD))
+	if m.cap > 0 {
+		fmt.Fprintf(out, " of your %s cap", cost.FormatUSD(m.cap))
+	}
+	fmt.Fprintln(out, ". ('featherlight cost' shows more.)")
+}
+
+// addUsage counts the tokens of one reply (also a stopped one) and its
+// estimated cost, and adds the cost to this month's total.
+func (c *chat) addUsage(model string, u api.Usage) {
 	c.replies++
 	c.lastUsage = u
 	c.usage.InputTokens += u.InputTokens
 	c.usage.OutputTokens += u.OutputTokens
 	c.usage.CacheCreationInputTokens += u.CacheCreationInputTokens
 	c.usage.CacheReadInputTokens += u.CacheReadInputTokens
+	c.lastCost, c.lastPriced = 0, false
+	if c.sess.meter == nil {
+		return
+	}
+	usd, ok, problem := c.sess.meter.record(model, u)
+	if problem != "" {
+		c.errorf("%s", problem)
+	}
+	c.lastCost, c.lastPriced = usd, ok
+	if ok {
+		c.costUSD += usd
+	} else {
+		c.unpriced++
+	}
+}
+
+// costNotes prints, after a reply, the short tokens-and-cost line (in an
+// interactive chat, unless turned off) and any spending-cap warning.
+func (c *chat) costNotes() {
+	if c.replies == 0 {
+		return
+	}
+	errw := c.env.Stderr
+	if c.in.interactive && c.sess.showCost {
+		fmt.Fprintln(errw, c.sess.errc.paint(sgrNote, usageLine(c.lastUsage, c.lastCost, c.lastPriced)))
+	}
+	if m := c.sess.meter; m != nil {
+		if w := m.capWarning(); w != "" {
+			fmt.Fprintln(errw, c.sess.errc.paint(sgrError, w))
+		}
+	}
+}
+
+// overCapHold stops a message once this month's estimated spending has
+// reached the cap, until the user sends it again (Up, then Enter) to go
+// on; after that the chat doesn't ask again. Piped chats never wait.
+func (c *chat) overCapHold(text string) bool {
+	m := c.sess.meter
+	if c.capOK || m == nil || !m.overCap() || !c.in.interactive {
+		return false
+	}
+	if c.confirmed("cap " + text) {
+		c.capOK = true
+		return false
+	}
+	fmt.Fprintf(c.env.Stdout, "Your monthly spending cap (%s) is reached: about %s used this month.\n", cost.FormatUSD(m.cap), cost.FormatUSD(m.month.USD))
+	fmt.Fprintln(c.env.Stdout, "Press Up and Enter to send the message anyway (the chat won't ask again),")
+	fmt.Fprintln(c.env.Stdout, "or type /quit. 'featherlight cost --cap' changes the cap.")
+	fmt.Fprintln(c.env.Stdout)
+	return true
 }
 
 // groupDigits writes n with thousands separators: 1234567 -> "1,234,567".
