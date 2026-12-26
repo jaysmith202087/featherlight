@@ -52,6 +52,10 @@ type fakeAPI struct {
 	blockMessages int
 	blockStart    int
 	blocked       chan struct{}
+	// refuseCache answers any messages request that asks for prompt
+	// caching with a 400 (error_400_cache.json), like an API that doesn't
+	// take cache_control.
+	refuseCache bool
 }
 
 func newFakeAPI(t *testing.T) *fakeAPI {
@@ -156,6 +160,13 @@ func (f *fakeAPI) serveMessage(w http.ResponseWriter, r *http.Request) {
 	}
 	f.mu.Lock()
 	f.bodies = append(f.bodies, body)
+	if f.refuseCache && strings.Contains(string(body), "cache_control") {
+		f.mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		w.Write(f.fixture("error_400_cache.json"))
+		return
+	}
 	stream, message, block := f.stream, f.message, f.block
 	early := false
 	if req.Stream && f.blockStart > 0 {

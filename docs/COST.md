@@ -154,8 +154,9 @@ Both are shown by `featherlight setup --show`.
 ## Not counted (yet)
 
 - Prompt-cache writes are priced at the 5-minute cache rate, which is the
-  only one Featherlight uses (prompt caching arrives with context management
-  on Day 14).
+  only one Featherlight uses (chats cache the conversation automatically;
+  see [CONTEXT.md](CONTEXT.md), where `/context` also estimates what caching
+  saved).
 - Prices are the standard Claude API prices: Batch API discounts, US-only
   data residency (1.1×), fast mode and cloud-platform prices (Bedrock,
   Vertex AI) don't apply to Featherlight's requests and aren't modelled.

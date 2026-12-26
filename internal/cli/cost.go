@@ -134,7 +134,11 @@ func (m *meter) startMonth() {
 
 // usageLine is the short line shown after a reply: tokens and the estimate.
 func usageLine(u api.Usage, usd float64, priced bool) string {
-	s := fmt.Sprintf("%s in, %s out", groupDigits(cost.PromptTokens(u)), groupDigits(u.OutputTokens))
+	s := groupDigits(cost.PromptTokens(u)) + " in"
+	if u.CacheReadInputTokens > 0 {
+		s += " (" + groupDigits(u.CacheReadInputTokens) + " from cache)"
+	}
+	s += ", " + groupDigits(u.OutputTokens) + " out"
 	if priced {
 		s += ", about " + cost.FormatUSD(usd)
 	}

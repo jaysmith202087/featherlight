@@ -92,6 +92,7 @@ Type these at the `You:` prompt.
 | `/export <name or path>` | Export under a name in the chats folder, or to a path (`/export ~/Documents/trip`; `.md` is added). Asks before replacing another file. |
 | `/clear` (also `/cls`) | Clear the screen. The conversation goes on (use `/new` to start over). |
 | `/cost` (also `/usage`, `/tokens`) | Show the tokens sent and received since you started Featherlight and for the last reply, their estimated cost, the current model's prices, and this month's estimated total and cap. |
+| `/context [size]` (also `/ctx`, `/budget`) | Show how much of the conversation is sent with each message, the token budget and prompt-cache savings; `/context 20000` or `/context off` changes the budget for this chat. See [CONTEXT.md](CONTEXT.md). |
 | `/quit` (also `/exit`, `/bye`, `/q`) | Leave. |
 
 Commands don't care about upper or lower case. A mistyped command gets a
@@ -117,8 +118,12 @@ prints it): `~/.config/featherlight/chats` on Linux,
 folder to back up your chats or move them to another computer. The file
 format is described in [CHATS.md](CHATS.md).
 
-**Tokens and cost.** Every message sends the whole conversation so far, so
-long chats use more tokens per message. After each reply a dim line such as
+**Tokens and cost.** Every message sends the conversation so far, so
+long chats use more tokens per message. Two things keep that in check (both
+on by default, details in [CONTEXT.md](CONTEXT.md)): past a budget of 32,000
+tokens the oldest messages stop being sent (they stay on screen and in saved
+chats), and prompt caching makes the part Claude has already seen cost about
+a tenth as much when you reply within 5 minutes. After each reply a dim line such as
 `(1,204 in, 310 out, about $0.0028)` shows what it used and the estimated
 price; `/cost` shows the totals. If you set a monthly spending cap
 (`featherlight cost --cap 5`), the chat warns at 80% and when it is reached,
@@ -184,6 +189,6 @@ For a single question, `featherlight ask` (see [ASK.md](ASK.md)) is simpler.
   paste mode is planned (`/attach` and paste mode, v0.2).
 - On Linux and macOS the terminal shows `^C` where you pressed Ctrl-C during
   a reply. That's the terminal's own echo; nothing is wrong.
-- Very long conversations aren't trimmed yet, so they cost more with every
-  turn and can eventually hit the model's limit. Trimming and prompt caching
-  are planned for v0.2.
+- When old messages stop being sent (past the context budget) they are
+  dropped, not summarized. Repeat anything important, or ask Claude for a
+  summary and start a `/new` chat with it.

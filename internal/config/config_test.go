@@ -262,3 +262,12 @@ func TestStoreReadWriteFile(t *testing.T) {
 		t.Error("oversized write should fail")
 	}
 }
+
+func TestContextBudget(t *testing.T) {
+	cases := map[int]int{0: DefaultContextBudget, -1: 0, -50: 0, 5000: 5000}
+	for set, want := range cases {
+		if got := (Config{ContextBudget: set}).Budget(); got != want {
+			t.Errorf("Budget() with %d = %d, want %d", set, got, want)
+		}
+	}
+}

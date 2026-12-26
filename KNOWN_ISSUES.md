@@ -5,6 +5,16 @@ Remove an entry (or move it to a "Resolved" note in PROGRESS.md) once fixed.
 
 ## Open
 
+- **2026-12-26 — Prompt caching not yet checked against the live API.**
+  Day 14's caching (a `cache_control: {"type":"ephemeral"}` breakpoint on
+  the newest message of each chat request) follows the documented request
+  shape and is tested against hand-written fixtures (`stream_cached.sse`,
+  `error_400_cache.json`); the build has no key. At the first keyed check
+  (Day 40 at the latest): in a chat with a long first message (over ~4,000
+  tokens), send a second message within 5 minutes and check the cost line
+  shows "from cache" and `/context` shows savings; also check the token
+  estimate after calibration is within ~20% of the reported prompt size.
+
 - **2026-12-22 — Windows console code is untested on real Windows.** Day 10's
   Windows paths (ANSI enable/restore, raster-font and code-page detection,
   window width, ANSI-code-page decoding) compile and pass `go vet` for

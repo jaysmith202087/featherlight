@@ -30,8 +30,11 @@ func runSetup(env Env) int {
 	keyStdin := fs.Bool("key-stdin", false, "read the API key from standard input instead of asking (for scripts)")
 	forget := fs.Bool("forget-key", false, "delete the saved API key")
 	autosave := fs.String("autosave", "", "`on` or off: save every chat automatically after each reply")
+	budget := fs.String("context", "", "most `tokens` of conversation a chat sends with each message (a number like 20000, default, or off)")
+	cache := fs.String("cache", "", "`on` or off: prompt caching in chats (cheaper follow-up messages)")
 	fs.Usage = func() {
-		fmt.Fprintln(env.Stderr, "Usage: featherlight setup [--show | --key-stdin | --forget-key | --autosave on|off]")
+		fmt.Fprintln(env.Stderr, "Usage: featherlight setup [--show | --key-stdin | --forget-key | --autosave on|off |")
+		fmt.Fprintln(env.Stderr, "                          --context <tokens>|default|off | --cache on|off]")
 		fmt.Fprintln(env.Stderr)
 		fmt.Fprintln(env.Stderr, "With no options, asks for your Anthropic API key and saves it so only")
 		fmt.Fprintln(env.Stderr, "you can read it. "+config.EnvAPIKey+", if set, is used instead of the saved key.")
@@ -55,13 +58,13 @@ func runSetup(env Env) int {
 		return ExitUsage
 	}
 	n := 0
-	for _, b := range []bool{*show, *keyStdin, *forget, *autosave != ""} {
+	for _, b := range []bool{*show, *keyStdin, *forget, *autosave != "", *budget != "", *cache != ""} {
 		if b {
 			n++
 		}
 	}
 	if n > 1 {
-		fmt.Fprintln(env.Stderr, "featherlight: use only one of --show, --key-stdin, --forget-key and --autosave")
+		fmt.Fprintln(env.Stderr, "featherlight: use only one of --show, --key-stdin, --forget-key, --autosave, --context and --cache")
 		return ExitUsage
 	}
 
@@ -79,6 +82,10 @@ func runSetup(env Env) int {
 		return setupKeyStdin(env, store)
 	case *autosave != "":
 		return setupAutosave(env, store, *autosave)
+	case *budget != "":
+		return setupContext(env, store, *budget)
+	case *cache != "":
+		return setupCache(env, store, *cache)
 	}
 	return setupWizard(env, store)
 }
@@ -151,6 +158,12 @@ func setupShow(env Env, store *config.Store) int {
 		fmt.Fprintln(w, "Cost line:       off (type /cost in a chat to see tokens and cost)")
 	} else {
 		fmt.Fprintln(w, "Cost line:       on (tokens and estimated cost after each chat reply)")
+	}
+	fmt.Fprintf(w, "Context budget:  %s\n", describeBudget(cfg))
+	if cfg.NoPromptCache {
+		fmt.Fprintln(w, "Prompt caching:  off ('featherlight setup --cache on' turns it back on)")
+	} else {
+		fmt.Fprintln(w, "Prompt caching:  on (follow-up messages in a chat cost less)")
 	}
 	return code
 }

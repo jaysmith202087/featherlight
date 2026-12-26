@@ -45,7 +45,9 @@ The folder holds:
   the key). Fields: `version`, `model` (empty means Featherlight's default),
   `max_tokens` (the longest reply to ask for; default 1024), `color`
   (`auto`, `always` or `never`; see [TERMINAL.md](TERMINAL.md)), `autosave`,
-  `spending_cap_usd` and `hide_cost` (see [COST.md](COST.md)). If the file gets
+  `spending_cap_usd` and `hide_cost` (see [COST.md](COST.md)),
+  `context_budget` and `prompt_cache_off` (see [CONTEXT.md](CONTEXT.md);
+  set them with `featherlight setup --context` and `--cache`). If the file gets
   damaged, `featherlight setup` moves it to `config.json.broken` and writes
   fresh defaults.
 - `api-key` — the key, on one line. Only the first line is used, so a note

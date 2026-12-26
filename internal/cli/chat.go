@@ -14,9 +14,11 @@ import (
 
 	"github.com/jaysmith202087/featherlight/internal/api"
 	"github.com/jaysmith202087/featherlight/internal/chats"
+	"github.com/jaysmith202087/featherlight/internal/cost"
 	"github.com/jaysmith202087/featherlight/internal/lineedit"
 	"github.com/jaysmith202087/featherlight/internal/term"
 	"github.com/jaysmith202087/featherlight/internal/textin"
+	"github.com/jaysmith202087/featherlight/internal/trim"
 )
 
 // chatPrompt is shown before each line the user types.
@@ -37,6 +39,8 @@ func chatUsage(e io.Writer, fs *flag.FlagSet) {
 	fmt.Fprintln(e, "Press Ctrl-C to stop a reply early; the chat goes on.")
 	fmt.Fprintln(e, "Type /help for the commands: /save keeps the conversation, /load opens a")
 	fmt.Fprintln(e, "saved one, /model switches model, /new starts over, /cost shows tokens and cost.")
+	fmt.Fprintln(e, "In long chats only the newest messages are sent, up to a token budget, and")
+	fmt.Fprintln(e, "prompt caching makes follow-ups cheaper: /context shows and changes this.")
 	fmt.Fprintln(e, "Type /quit or press Ctrl-D (Ctrl-Z then Enter on Windows) to leave.")
 	fmt.Fprintln(e, "Nothing is saved unless you type /save, or turn on autosave with")
 	fmt.Fprintln(e, "'featherlight setup --autosave on'.")
@@ -187,6 +191,21 @@ type chat struct {
 	unpriced          int
 	// capOK is set once the user chose to go on past the spending cap.
 	capOK bool
+
+	// Context management (context.go). from is the first message sent
+	// (older ones are kept but no longer sent); est estimates token counts
+	// and learns from the API's real ones.
+	from int
+	est  trim.Estimator
+	// budgetChanged is set once /context changed the budget for this chat.
+	budgetChanged bool
+	// cacheBroken is set when the API turned down prompt caching and it
+	// was switched off for the rest of the session.
+	cacheBroken bool
+	// cacheSaved is the estimated money prompt caching saved (negative:
+	// cost extra so far); cachePriced is set once a reply could be priced.
+	cacheSaved  float64
+	cachePriced bool
 }
 
 func (c *chat) run() int {
@@ -275,11 +294,17 @@ func (c *chat) bye() int {
 func (c *chat) turn(text string) {
 	env := c.env
 	c.history = append(c.history, api.UserText(text))
+	msgs, raw := c.prepare()
 	req := api.MessageRequest{
 		Model:     c.sess.model,
 		MaxTokens: c.sess.maxTokens,
-		Messages:  append([]api.Message(nil), c.history...),
+		Messages:  msgs,
 		System:    c.system,
+	}
+	if c.sess.cache {
+		// Cache everything up to the new message: the next message then
+		// reads it back from the cache instead of paying full price.
+		req.Messages = api.WithCacheBreakpoint(msgs)
 	}
 	base := env.Ctx
 	if base == nil {
@@ -307,6 +332,14 @@ func (c *chat) turn(text string) {
 	out.canShow = c.sess.out.canShow
 	out.start()
 	resp, err := c.sess.client.StreamMessage(ctx, req, out.WriteString)
+	cacheNote := false
+	if err != nil && c.sess.cache && !out.wrote() && ctx.Err() == nil && cacheRefused(err) {
+		// Turned down before anything was shown: send it again without
+		// caching, and leave caching off for the rest of the session.
+		c.sess.cache, c.cacheBroken, cacheNote = false, true, true
+		req.Messages = msgs
+		resp, err = c.sess.client.StreamMessage(ctx, req, out.WriteString)
+	}
 	close(done)
 	stopSigs()
 	wrote := out.wrote()
@@ -315,10 +348,18 @@ func (c *chat) turn(text string) {
 		io.WriteString(env.Stdout, "\n") // end the label's line
 	}
 
+	if cacheNote {
+		fmt.Fprintln(env.Stderr, "(The API turned down prompt caching, so it's off for the rest of this chat.)")
+	}
 	reply := ""
 	if resp != nil {
 		reply = resp.Text()
-		c.addUsage(nonEmpty(resp.Model, req.Model), resp.Usage)
+		model := nonEmpty(resp.Model, req.Model)
+		c.addUsage(model, resp.Usage)
+		c.addCacheSavings(model, resp.Usage)
+		if err == nil {
+			c.est.Calibrate(raw, cost.PromptTokens(resp.Usage))
+		}
 	}
 	if err != nil && ctx.Err() != nil && errors.Is(err, context.Canceled) {
 		c.stopped(reply)
