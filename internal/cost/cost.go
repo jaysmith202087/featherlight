@@ -94,6 +94,19 @@ func (p Price) Cost(u api.Usage) float64 {
 	return p.Rates.Cost(u)
 }
 
+// CacheSavings is how much less u cost because of prompt caching than the
+// same request would have cost without it: what was read from the cache at
+// a tenth of the price, less the extra quarter paid for what was written to
+// it. It is negative while cache writes haven't been reused yet.
+func (p Price) CacheSavings(u api.Usage) float64 {
+	r := p.Rates
+	if p.Long != nil && p.LongAbove > 0 && PromptTokens(u) > p.LongAbove {
+		r = *p.Long
+	}
+	return (float64(u.CacheReadInputTokens)*(r.Input-r.cacheRead()) -
+		float64(u.CacheCreationInputTokens)*(r.cacheWrite()-r.Input)) / 1e6
+}
+
 // PromptTokens is every input token of a request: uncached, written to the
 // cache and read from it.
 func PromptTokens(u api.Usage) int {

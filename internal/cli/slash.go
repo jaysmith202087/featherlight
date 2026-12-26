@@ -35,6 +35,7 @@ func slashCommands() []slashCommand {
 		{"export", []string{"md"}, "[name]", "save this conversation as a Markdown (.md) file", (*chat).cmdExport},
 		{"clear", []string{"cls"}, "", "clear the screen (the conversation goes on)", (*chat).cmdClear},
 		{"cost", []string{"usage", "tokens"}, "", "show the tokens used and estimated cost", (*chat).cmdCost},
+		{"context", []string{"ctx", "budget"}, "[size]", "show how much of the chat is sent; set the budget (tokens or off)", (*chat).cmdContext},
 		{"quit", []string{"exit", "bye", "q"}, "", "leave (or press Ctrl-D; Ctrl-Z then Enter on Windows)", (*chat).cmdQuit},
 	}
 }
@@ -222,6 +223,7 @@ func (c *chat) cmdNew(arg string) bool {
 // --system instructions given at the start).
 func (c *chat) reset() {
 	c.history = nil
+	c.from = 0
 	c.system = c.startSystem
 	c.file, c.title = "", ""
 	c.created = time.Time{}
@@ -600,6 +602,7 @@ func (c *chat) cmdLoad(arg string) bool {
 func (c *chat) open(path string, ch *chats.Chat, switchModel bool) {
 	out := c.env.Stdout
 	c.history = ch.Messages
+	c.from = 0
 	c.system = ch.System
 	c.file, c.title, c.created, c.dirty = path, ch.Title, ch.Created, false
 	c.autoFile = false

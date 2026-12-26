@@ -79,6 +79,34 @@ type Config struct {
 	// HideCost turns off the short tokens-and-cost line shown after each
 	// reply in an interactive chat. /cost still works.
 	HideCost bool `json:"hide_cost,omitempty"`
+	// ContextBudget is the most tokens of conversation a chat sends with
+	// each message: past it, the oldest messages stop being sent (they are
+	// kept on screen and in saved chats). 0 means DefaultContextBudget;
+	// a negative number turns trimming off (the whole conversation is
+	// always sent, until the model's limit).
+	ContextBudget int `json:"context_budget,omitempty"`
+	// NoPromptCache turns off prompt caching in chats. Caching is on
+	// unless this is set: with it, the part of the conversation Claude has
+	// already seen costs about a tenth of the usual price on the next
+	// message (if it comes within 5 minutes).
+	NoPromptCache bool `json:"prompt_cache_off,omitempty"`
+}
+
+// DefaultContextBudget is the chat token budget unless the user changes it:
+// roughly 25 pages of text, enough for long chats while keeping the cost of
+// each message bounded.
+const DefaultContextBudget = 32000
+
+// Budget returns the context budget to use: the setting, the default, or 0
+// when trimming is off.
+func (c Config) Budget() int {
+	switch {
+	case c.ContextBudget < 0:
+		return 0
+	case c.ContextBudget == 0:
+		return DefaultContextBudget
+	}
+	return c.ContextBudget
 }
 
 // Default returns the settings used before anything is saved.

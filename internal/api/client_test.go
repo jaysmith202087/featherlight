@@ -491,3 +491,33 @@ func assertNoKey(t *testing.T, texts ...string) {
 		}
 	}
 }
+
+func TestWithCacheBreakpoint(t *testing.T) {
+	msgs := []Message{UserText("one"), AssistantText("two"), {Role: RoleUser, Content: []ContentBlock{TextBlock("a"), TextBlock("b")}}}
+	out := WithCacheBreakpoint(msgs)
+	for i, m := range msgs {
+		for j, c := range m.Content {
+			if c.CacheControl != nil {
+				t.Fatalf("input message %d block %d was changed", i, j)
+			}
+		}
+	}
+	if len(out) != 3 || out[2].Content[1].CacheControl == nil || out[2].Content[0].CacheControl != nil || out[0].Content[0].CacheControl != nil {
+		t.Fatalf("breakpoint in the wrong place: %+v", out)
+	}
+	b, err := json.Marshal(out[2])
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"role":"user","content":[{"type":"text","text":"a"},{"type":"text","text":"b","cache_control":{"type":"ephemeral"}}]}`
+	if string(b) != want {
+		t.Errorf("JSON = %s\nwant   %s", b, want)
+	}
+	if got := WithCacheBreakpoint(nil); len(got) != 0 {
+		t.Errorf("nil input gave %v", got)
+	}
+	empty := WithCacheBreakpoint([]Message{{Role: RoleUser}})
+	if len(empty) != 1 || len(empty[0].Content) != 0 {
+		t.Errorf("message without blocks: %+v", empty)
+	}
+}

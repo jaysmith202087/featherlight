@@ -289,3 +289,36 @@ func TestCapLevel(t *testing.T) {
 		}
 	}
 }
+
+func TestCacheSavings(t *testing.T) {
+	tab := Default()
+	p, ok := tab.Lookup("claude-sonnet-4-6") // $3 in, $3.75 write, $0.30 read
+	if !ok {
+		t.Fatal("no sonnet 4.6 price")
+	}
+	// Reading 10,000 tokens saves $2.70 per million; writing 2,000 costs
+	// $0.75 per million extra.
+	u := api.Usage{InputTokens: 100, OutputTokens: 50, CacheCreationInputTokens: 2000, CacheReadInputTokens: 10000}
+	want := (10000*2.70 - 2000*0.75) / 1e6
+	if got := p.CacheSavings(u); !near(got, want) {
+		t.Errorf("savings = %v, want %v", got, want)
+	}
+	// Savings + real cost = what it would have cost without caching.
+	without := api.Usage{InputTokens: 12100, OutputTokens: 50}
+	if got := p.Cost(u) + p.CacheSavings(u); !near(got, p.Cost(without)) {
+		t.Errorf("cost %v + savings %v != uncached cost %v", p.Cost(u), p.CacheSavings(u), p.Cost(without))
+	}
+	// Only writes: negative.
+	if got := p.CacheSavings(api.Usage{CacheCreationInputTokens: 1e6}); !near(got, -0.75) {
+		t.Errorf("write-only savings = %v", got)
+	}
+	if got := p.CacheSavings(api.Usage{InputTokens: 500}); got != 0 {
+		t.Errorf("no cache, savings = %v", got)
+	}
+	// Long-prompt prices are used for long prompts (Haiku 5.5).
+	h, _ := tab.Lookup("claude-haiku-5-5")
+	long := api.Usage{InputTokens: 1, CacheReadInputTokens: 200000}
+	if got := h.CacheSavings(long); !near(got, 200000*(h.Long.Input-h.Long.cacheRead())/1e6) {
+		t.Errorf("long savings = %v", got)
+	}
+}

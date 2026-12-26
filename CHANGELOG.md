@@ -8,6 +8,25 @@ All notable changes to Featherlight are listed here. The format follows
 
 ### Added
 
+- Context management for long chats (`internal/trim`, docs/CONTEXT.md): a
+  token budget (default 32,000) past which the oldest exchanges stop being
+  sent, trimmed in pairs down to three quarters of the budget so trims are
+  rare; messages stay on screen and in saved chats. Token counts are local
+  estimates corrected with the API's real counts after each reply. The
+  newest message is always sent (with a note if it alone is over budget).
+- Prompt caching in chats: the newest message of each request carries a
+  `cache_control` breakpoint, so the conversation so far is read back at
+  about a tenth of the price on the next message. If the API refuses it,
+  the message is resent without caching and caching stays off for that chat.
+  `ask` doesn't cache (a single request gains nothing).
+- `/context [size]` in chat (aliases `/ctx`, `/budget`): what is sent, the
+  budget, last reply's cache use and estimated savings; `/context 20000`,
+  `20k`, `off`, `default` change the budget for this chat.
+- `featherlight setup --context <tokens>|default|off` and `--cache on|off`
+  (`context_budget`, `prompt_cache_off` in config.json), both shown by
+  `setup --show`. The cost line shows cached tokens: `(5,312 in (5,000 from
+  cache), 210 out, ...)`.
+
 - Cost meter (`internal/cost`): every reply is priced from the token counts
   Claude reports and a price list (built in, copied from Anthropic's pricing
   page on 2026-12-25; longest-prefix match on model IDs; prompt-cache and

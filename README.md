@@ -52,7 +52,10 @@ model, `/new` starts over and `/cost` shows the tokens used and what they
 cost. See [docs/CHAT.md](docs/CHAT.md). After each reply a short line shows
 its tokens and estimated price; `featherlight cost` shows this month's
 estimated spending and `featherlight cost --cap 5` sets a monthly
-spending-cap warning: [docs/COST.md](docs/COST.md). Colors show where the console supports them
+spending-cap warning: [docs/COST.md](docs/COST.md). Long chats stay
+affordable: past a 32,000-token budget the oldest messages stop being sent,
+and prompt caching makes follow-up messages much cheaper (`/context` shows
+both): [docs/CONTEXT.md](docs/CONTEXT.md). Colors show where the console supports them
 (plain text on the Windows 7 console), and characters the console can't
 draw are shown as look-alikes: [docs/TERMINAL.md](docs/TERMINAL.md).
 

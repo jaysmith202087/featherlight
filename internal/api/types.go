@@ -28,6 +28,39 @@ type ContentBlock struct {
 	// Thinking holds the text of a "thinking" block (extended thinking).
 	// It is shown separately and never counted as reply text.
 	Thinking string `json:"thinking,omitempty"`
+	// CacheControl, when set on the last block of a request's newest
+	// message, asks the API to cache the prompt up to and including that
+	// block (prompt caching), so the next request that starts the same way
+	// pays about a tenth of the price for that part. Featherlight sets it
+	// only on a copy of the message sent; it is never saved with a chat.
+	CacheControl *CacheControl `json:"cache_control,omitempty"`
+}
+
+// CacheControl marks a prompt-cache breakpoint.
+type CacheControl struct {
+	// Type is always "ephemeral" (the 5-minute cache).
+	Type string `json:"type"`
+}
+
+// Ephemeral returns the 5-minute cache marker.
+func Ephemeral() *CacheControl { return &CacheControl{Type: "ephemeral"} }
+
+// WithCacheBreakpoint returns a copy of msgs whose newest message has a
+// cache breakpoint on its last content block. msgs and the blocks it holds
+// are not changed.
+func WithCacheBreakpoint(msgs []Message) []Message {
+	out := append([]Message(nil), msgs...)
+	if len(out) == 0 {
+		return out
+	}
+	last := &out[len(out)-1]
+	if len(last.Content) == 0 {
+		return out
+	}
+	blocks := append([]ContentBlock(nil), last.Content...)
+	blocks[len(blocks)-1].CacheControl = Ephemeral()
+	last.Content = blocks
+	return out
 }
 
 // TextBlock returns a text content block.

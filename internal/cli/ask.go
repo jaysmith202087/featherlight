@@ -119,6 +119,9 @@ type session struct {
 	autosave  bool    // the "autosave" setting
 	meter     *meter  // prices replies and keeps the monthly total
 	showCost  bool    // show tokens and cost after each chat reply
+	budget    int     // chat context budget in tokens (0: send everything)
+	budgetSet int     // the context_budget setting as saved (0: default)
+	cache     bool    // use prompt caching in chats
 }
 
 // close puts the console back as it was.
@@ -169,10 +172,13 @@ func openSession(env Env, flagModel string, flagMaxTokens int) (session, int) {
 	return session{
 		client: env.newClient(key.Value()), store: store, model: model, maxTokens: maxTokens,
 		out: out, errc: errc,
-		restore:  func() { undoErr(); undoOut() },
-		autosave: cfg.Autosave,
-		meter:    newMeter(env, store, cfg),
-		showCost: !cfg.HideCost,
+		restore:   func() { undoErr(); undoOut() },
+		autosave:  cfg.Autosave,
+		meter:     newMeter(env, store, cfg),
+		showCost:  !cfg.HideCost,
+		budget:    cfg.Budget(),
+		budgetSet: cfg.ContextBudget,
+		cache:     !cfg.NoPromptCache,
 	}, ExitOK
 }
 
