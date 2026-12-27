@@ -43,6 +43,7 @@ Options can go before or after the question.
 | `--max-tokens <n>` | Longest reply to ask for (1–128000; the model may allow less). Default: your setting, normally 1024 — about 750 words. |
 | `--system <text>` | Instructions for Claude, such as a language or a style. |
 | `--no-stream` | Wait for the whole reply, then print it. Useful on links where streaming is unreliable. |
+| `--retries <n>` | Times to try again when the connection fails or Claude is busy (0–10; default 3). See [NETWORK.md](NETWORK.md). |
 | `--usage` | After the reply, print the model and token counts (on stderr). |
 
 ## What you see
@@ -61,6 +62,8 @@ Options can go before or after the question.
   limits, Anthropic being busy, a retired model (try
   `featherlight models --refresh`), certificate or clock problems, and
   connection trouble.
+- A busy API or a dropped connection is tried again a few times before `ask`
+  gives up, unless part of the reply has already been printed.
 
 ## Exit codes
 

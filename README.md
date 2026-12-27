@@ -55,7 +55,9 @@ estimated spending and `featherlight cost --cap 5` sets a monthly
 spending-cap warning: [docs/COST.md](docs/COST.md). Long chats stay
 affordable: past a 32,000-token budget the oldest messages stop being sent,
 and prompt caching makes follow-up messages much cheaper (`/context` shows
-both): [docs/CONTEXT.md](docs/CONTEXT.md). Colors show where the console supports them
+both): [docs/CONTEXT.md](docs/CONTEXT.md). On a flaky connection, or when
+Claude is busy, messages are sent again automatically a few times:
+[docs/NETWORK.md](docs/NETWORK.md). Colors show where the console supports them
 (plain text on the Windows 7 console), and characters the console can't
 draw are shown as look-alikes: [docs/TERMINAL.md](docs/TERMINAL.md).
 

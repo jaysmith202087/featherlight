@@ -37,6 +37,7 @@ func chatUsage(e io.Writer, fs *flag.FlagSet) {
 	fmt.Fprintln(e, "Starts a conversation with Claude in this window. Type a message and press")
 	fmt.Fprintln(e, "Enter; Claude remembers everything said earlier in the conversation.")
 	fmt.Fprintln(e, "Press Ctrl-C to stop a reply early; the chat goes on.")
+	fmt.Fprintln(e, "If the connection drops or Claude is busy, Featherlight tries again a few times.")
 	fmt.Fprintln(e, "Type /help for the commands: /save keeps the conversation, /load opens a")
 	fmt.Fprintln(e, "saved one, /model switches model, /new starts over, /cost shows tokens and cost.")
 	fmt.Fprintln(e, "In long chats only the newest messages are sent, up to a token budget, and")
@@ -288,7 +289,11 @@ func (c *chat) bye() int {
 // already shown is kept in the conversation (so Claude knows what it said),
 // or, if nothing had arrived yet, the message is dropped.
 //
-// A reply that fails is not kept, and neither is the message that asked for
+// A request that fails before any of the reply has arrived is tried again a
+// few times when that may help (a busy API, a dropped connection); Ctrl-C
+// stops the waiting too.
+//
+// A reply that fails for good is not kept, and neither is the message that asked for
 // it, so the conversation stays valid; the message can be sent again from
 // the history (Up arrow).
 func (c *chat) turn(text string) {
@@ -330,16 +335,23 @@ func (c *chat) turn(text string) {
 	isTerm, width := replyTerminal(env)
 	out := newReplyWriter(env.Stdout, isTerm, width, lineedit.StringWidth(replyLabel))
 	out.canShow = c.sess.out.canShow
-	out.start()
-	resp, err := c.sess.client.StreamMessage(ctx, req, out.WriteString)
 	cacheNote := false
-	if err != nil && c.sess.cache && !out.wrote() && ctx.Err() == nil && cacheRefused(err) {
-		// Turned down before anything was shown: send it again without
-		// caching, and leave caching off for the rest of the session.
-		c.sess.cache, c.cacheBroken, cacheNote = false, true, true
-		req.Messages = msgs
-		resp, err = c.sess.client.StreamMessage(ctx, req, out.WriteString)
+	send := func() (*api.MessageResponse, error) {
+		resp, err := c.sess.client.StreamMessage(ctx, req, out.WriteString)
+		if err != nil && c.sess.cache && !out.wrote() && ctx.Err() == nil && cacheRefused(err) {
+			// Turned down before anything was shown: send it again without
+			// caching, and leave caching off for the rest of the session.
+			c.sess.cache, c.cacheBroken, cacheNote = false, true, true
+			req.Messages = msgs
+			resp, err = c.sess.client.StreamMessage(ctx, req, out.WriteString)
+		}
+		return resp, err
 	}
+	resp, err := sendWithRetry(ctx, c.sess.client, env.Stderr, out, send, func(lost *api.MessageResponse) {
+		// Not a reply, but the tokens were probably billed.
+		c.addUsage(nonEmpty(lost.Model, req.Model), lost.Usage)
+		c.replies--
+	})
 	close(done)
 	stopSigs()
 	wrote := out.wrote()

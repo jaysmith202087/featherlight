@@ -8,6 +8,22 @@ All notable changes to Featherlight are listed here. The format follows
 
 ### Added
 
+- Flaky-network handling (docs/NETWORK.md): `ask` and chat messages are sent
+  again, up to 4 tries, after dropped or timed-out connections, rate limits,
+  overload and server errors, with growing waits (or the wait the API asks
+  for, up to a minute). The `...` marker shows the reason and the wait;
+  Ctrl-C stops it. Never once part of a reply is on screen.
+  `ask --retries N` changes the number (0: never). The model list and the
+  key check in `setup` try twice.
+- Clearer messages for being offline, Wi-Fi login pages, and proxies that
+  don't answer or want a password; "(Tried 4 times.)" after the last try.
+- Time limits suited to slow machines and links: 20 s to connect, 30 s for the
+  secure handshake, extra time for big messages on slow uplinks, unused
+  connections closed after a minute, and a new connection after any network
+  problem.
+- `ask` replies that were stopped or cut off now count towards the month's
+  estimated spending, as they already did in chats.
+
 - Context management for long chats (`internal/trim`, docs/CONTEXT.md): a
   token budget (default 32,000) past which the oldest exchanges stop being
   sent, trimmed in pairs down to three quarters of the budget so trims are

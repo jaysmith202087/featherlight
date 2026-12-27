@@ -79,11 +79,12 @@ type Stream struct {
 // errors part-way through come from Stream.Err.
 //
 // The client's HTTPClient total timeout does not apply to streams; instead
-// the stream fails if nothing arrives for StreamIdleTimeout.
+// the stream fails if nothing arrives for StreamIdleTimeout (longer at first
+// when there is a lot to send).
 func (c *Client) CreateMessageStream(ctx context.Context, req MessageRequest) (*Stream, error) {
 	req.Stream = true
 	sctx, cancel := context.WithCancel(ctx)
-	idle := newIdleTimer(c.streamIdleTimeout(), cancel)
+	idle := newIdleTimer(c.streamIdleTimeout(), uploadAllowance(req), cancel)
 
 	hc := *c.httpClient() // shallow copy so the caller's client is untouched
 	hc.Timeout = 0
@@ -380,17 +381,19 @@ func (u *Usage) merge(d Usage) {
 	}
 }
 
-// idleTimer cancels a stream's context when no bytes arrive for d.
+// idleTimer cancels a stream's context when no bytes arrive for d, or for
+// first until the first bytes come.
 type idleTimer struct {
 	d     time.Duration
+	first time.Duration // the first wait; 0 once something arrived
 	mu    sync.Mutex
 	t     *time.Timer
 	fired bool
 }
 
-func newIdleTimer(d time.Duration, cancel context.CancelFunc) *idleTimer {
-	it := &idleTimer{d: d}
-	it.t = time.AfterFunc(d, func() {
+func newIdleTimer(d, extra time.Duration, cancel context.CancelFunc) *idleTimer {
+	it := &idleTimer{d: d, first: d + extra}
+	it.t = time.AfterFunc(d+extra, func() {
 		it.mu.Lock()
 		it.fired = true
 		it.mu.Unlock()
@@ -402,12 +405,23 @@ func newIdleTimer(d time.Duration, cancel context.CancelFunc) *idleTimer {
 func (it *idleTimer) reset() {
 	it.mu.Lock()
 	if !it.fired {
+		it.first = 0
 		it.t.Reset(it.d)
 	}
 	it.mu.Unlock()
 }
 
 func (it *idleTimer) stop() { it.t.Stop() }
+
+// waited is how long the timer waited before it fired.
+func (it *idleTimer) waited() time.Duration {
+	it.mu.Lock()
+	defer it.mu.Unlock()
+	if it.first > 0 {
+		return it.first
+	}
+	return it.d
+}
 
 func (it *idleTimer) hasFired() bool {
 	it.mu.Lock()
@@ -420,7 +434,7 @@ func (it *idleTimer) hasFired() bool {
 // so Explain says "timed out" or "Stopped." rather than something confusing.
 func (it *idleTimer) wrap(ctx context.Context, err error) error {
 	if it.hasFired() {
-		return &NetworkError{Op: "waiting for the reply", Err: errStreamIdle{it.d}}
+		return &NetworkError{Op: "waiting for the reply", Err: errStreamIdle{it.waited()}}
 	}
 	if ctx.Err() != nil {
 		return ctx.Err()

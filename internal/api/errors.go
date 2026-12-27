@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
 	"errors"
@@ -27,6 +28,9 @@ type APIError struct {
 	RequestID string
 	// RetryAfter is the wait the API asked for, or 0 if it didn't say.
 	RetryAfter time.Duration
+	// NoRetry is set when the API said that sending the request again won't
+	// help (x-should-retry: false).
+	NoRetry bool
 	// InStream is true for an error event sent part-way through a streamed
 	// reply. StatusCode is then 0: the HTTP status was already 200.
 	InStream bool
@@ -55,6 +59,9 @@ func (e *APIError) Error() string {
 // Retryable reports whether sending the same request again later may work:
 // rate limits, overload and server-side errors.
 func (e *APIError) Retryable() bool {
+	if e.NoRetry {
+		return false
+	}
 	switch e.Type {
 	case "rate_limit_error", "overloaded_error", "api_error", "timeout_error":
 		return true
@@ -107,6 +114,7 @@ func parseAPIError(resp *http.Response, body []byte) *APIError {
 		StatusCode: resp.StatusCode,
 		RequestID:  resp.Header.Get("request-id"),
 		RetryAfter: parseRetryAfter(resp.Header.Get("retry-after"), time.Now()),
+		NoRetry:    strings.EqualFold(strings.TrimSpace(resp.Header.Get("x-should-retry")), "false"),
 	}
 	var eb errorBody
 	if json.Unmarshal(body, &eb) == nil && eb.Error.Type != "" {
@@ -158,7 +166,7 @@ func IsRetryable(err error) bool {
 	if !errors.As(err, &ne) {
 		return false
 	}
-	if isCertError(err) {
+	if isCertError(err) || isNotTLS(err) || isProxyRefusal(err) {
 		return false
 	}
 	var dns *net.DNSError
@@ -176,12 +184,79 @@ func isCertError(err error) bool {
 	return errors.As(err, &ua) || errors.As(err, &ci) || errors.As(err, &he) || errors.As(err, &sys)
 }
 
+// isNotTLS reports whether the other side answered a secure connection with
+// something else, as Wi-Fi login pages and some proxies do.
+func isNotTLS(err error) bool {
+	var rh tls.RecordHeaderError
+	return errors.As(err, &rh) ||
+		strings.Contains(err.Error(), "server gave HTTP response to HTTPS client")
+}
+
+// isProxyRefusal reports whether a proxy wants a user name and password.
+func isProxyRefusal(err error) bool {
+	return strings.Contains(err.Error(), "Proxy Authentication Required")
+}
+
+// isProxy reports whether the connection to a proxy (HTTPS_PROXY) failed.
+func isProxy(err error) bool {
+	var oe *net.OpError
+	return errors.As(err, &oe) && oe.Op == "proxyconnect"
+}
+
+// isOffline reports whether the computer has no route to the internet at
+// all. Windows' WSAENETUNREACH and WSAEHOSTUNREACH are matched by their text.
+func isOffline(err error) bool {
+	if errors.Is(err, syscall.ENETUNREACH) || errors.Is(err, syscall.EHOSTUNREACH) || errors.Is(err, syscall.ENETDOWN) {
+		return true
+	}
+	s := strings.ToLower(err.Error())
+	return strings.Contains(s, "unreachable network") || strings.Contains(s, "unreachable host") ||
+		strings.Contains(s, "network is unreachable") || strings.Contains(s, "no route to host") ||
+		strings.Contains(s, "network is down")
+}
+
+// Reason says in a few words why a request failed, for a short "trying
+// again" note. Explain gives the full story.
+func Reason(err error) string {
+	var ae *APIError
+	if errors.As(err, &ae) {
+		switch {
+		case ae.StatusCode == http.StatusTooManyRequests || ae.Type == "rate_limit_error":
+			return "Rate limit reached"
+		case ae.StatusCode == 529 || ae.Type == "overloaded_error":
+			return "Claude is busy"
+		}
+		return "The API had a problem"
+	}
+	var dns *net.DNSError
+	switch {
+	case isOffline(err) || errors.As(err, &dns):
+		return "No internet connection"
+	case errors.Is(err, context.DeadlineExceeded) || isTimeout(err):
+		return "The connection timed out"
+	case isRefused(err):
+		return "The connection was refused"
+	case isReset(err):
+		return "The connection dropped"
+	}
+	return "Couldn't connect"
+}
+
 // Explain turns any error from this package into a short, plain-English
 // message that says what went wrong and what the user can do about it.
 // It never includes the API key.
 func Explain(err error) string {
 	if err == nil {
 		return ""
+	}
+	var re *RetryError
+	if errors.As(err, &re) {
+		// Keep the note on the first line; details may follow on others.
+		msg, rest := Explain(re.Err), ""
+		if i := strings.IndexByte(msg, '\n'); i >= 0 {
+			msg, rest = msg[:i], msg[i:]
+		}
+		return fmt.Sprintf("%s (Tried %d times.)%s", msg, re.Tries, rest)
 	}
 
 	if errors.Is(err, ErrNoAPIKey) {
@@ -287,8 +362,21 @@ func explainNetwork(err error) string {
 	case errors.As(err, &he) || errors.As(err, &ci):
 		return "The secure connection failed: the certificate didn't match api.anthropic.com. " +
 			"A proxy, captive Wi-Fi page or antivirus may be intercepting the connection."
+	case isProxyRefusal(err):
+		return "The proxy this computer uses (HTTPS_PROXY) wants a user name and password. " +
+			"Ask whoever runs the network, then set HTTPS_PROXY to http://user:password@server:port."
+	case isProxy(err):
+		return "Couldn't connect through the proxy this computer is set to use. Check the HTTPS_PROXY " +
+			"environment variable, or remove it if you don't need a proxy any more."
+	case isNotTLS(err):
+		return "Something answered instead of the API, probably a Wi-Fi login page or a proxy. " +
+			"Open any web page in your browser, sign in to the network if it asks, and try again."
+	case isOffline(err):
+		return "You seem to be offline: this computer has no route to the internet. " +
+			"Check your Wi-Fi or network cable, then try again."
 	case errors.As(err, &dns):
-		return "Couldn't find the API server (" + dns.Name + "). Check that you're connected to the internet."
+		return "Couldn't find the API server (" + dns.Name + "). You're probably offline: check your Wi-Fi or " +
+			"network cable. On public Wi-Fi, open a web page in your browser first, in case you need to sign in."
 	case errors.Is(err, context.DeadlineExceeded) || isTimeout(err):
 		return "The connection timed out. Your internet may be slow or down. Try again."
 	case isRefused(err):

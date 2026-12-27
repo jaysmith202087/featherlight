@@ -10,6 +10,9 @@ import (
 	"github.com/jaysmith202087/featherlight/internal/lineedit"
 )
 
+// waitErase is what erases waitMarker.
+const waitErase = "\b\b\b   \b\b\b"
+
 // render feeds text to a replyWriter in pieces of size chunk (runes; 0 means
 // all at once) and returns what reached the screen.
 func render(text string, terminal bool, width, startCol, chunk int) string {

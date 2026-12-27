@@ -12,10 +12,7 @@ import (
 // waitMarker is shown on a terminal while Claude hasn't sent any text yet,
 // and erased with backspaces (which every console understands, including
 // the Windows 7 one) when the first text arrives.
-const (
-	waitMarker = "..."
-	waitErase  = "\b\b\b   \b\b\b"
-)
+const waitMarker = "..."
 
 // tabStop is the tab width used when a reply is wrapped.
 const tabStop = 8
@@ -42,7 +39,7 @@ type replyWriter struct {
 	terminal bool
 	width    int // wrap before this column; 0 means don't wrap
 
-	waiting bool // the wait marker is on screen
+	marker string // the wait marker or status on screen, if any
 
 	col       int    // current column on screen
 	word      []rune // the word being collected (no spaces)
@@ -87,19 +84,47 @@ func replyTerminal(env Env) (bool, int) {
 	return true, term.Width(f)
 }
 
-// start shows the wait marker (terminals only).
+// start shows the wait marker (terminals only), in place of any status.
 func (r *replyWriter) start() {
 	if r.terminal {
-		io.WriteString(r.out.w, waitMarker)
-		r.waiting = true
+		r.stopWaiting()
+		r.show(waitMarker)
 	}
 }
 
-// stopWaiting erases the wait marker if it is showing.
+// status replaces the wait marker with the first of texts that fits on the
+// rest of the line (so backspaces can erase it again), or leaves the marker
+// if none does. It returns false when output isn't a terminal: the caller
+// then has to tell the user some other way. texts must be plain ASCII.
+func (r *replyWriter) status(texts ...string) bool {
+	if !r.terminal {
+		return false
+	}
+	width := r.width
+	if width == 0 {
+		width = 79 // unknown: assume the classic 80 columns
+	}
+	for _, s := range texts {
+		if r.col+len(s) < width {
+			r.stopWaiting()
+			r.show(s)
+			break
+		}
+	}
+	return true
+}
+
+func (r *replyWriter) show(marker string) {
+	io.WriteString(r.out.w, marker)
+	r.marker = marker
+}
+
+// stopWaiting erases the wait marker or status if one is showing.
 func (r *replyWriter) stopWaiting() {
-	if r.waiting {
-		io.WriteString(r.out.w, waitErase)
-		r.waiting = false
+	if n := len(r.marker); n > 0 {
+		back := strings.Repeat("\b", n)
+		io.WriteString(r.out.w, back+strings.Repeat(" ", n)+back)
+		r.marker = ""
 	}
 }
 

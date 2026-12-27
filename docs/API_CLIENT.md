@@ -69,8 +69,8 @@ How it behaves:
   (a copy), so the chat can show or save a cut-off answer.
 - **No total timeout; an idle timeout instead.** A long reply on a slow link
   can take minutes, so the HTTP client's `Timeout` is ignored for streams.
-  If nothing at all arrives for `Client.StreamIdleTimeout` (default 90 s), the
-  stream fails with a timeout. The API sends `ping` events while Claude is
+  If nothing at all arrives for `Client.StreamIdleTimeout` (default 90 s, plus
+  extra time at first for a big request), the stream fails with a timeout. The API sends `ping` events while Claude is
   thinking, which keeps a healthy stream alive.
 - **Ctrl-C:** cancel the context. `Err()` is `context.Canceled`, `Explain`
   says "Stopped.", and it is never retryable.
@@ -105,8 +105,33 @@ clock is wrong, and an unknown authority usually means outdated root
 certificates (Windows 7) or an HTTPS-inspecting antivirus.
 
 `api.IsRetryable(err)` reports whether waiting and trying again may help (rate
-limits, overload, 5xx, timeouts, dropped connections). Day 15 builds retries
-with backoff on top of it.
+limits, overload, 5xx, timeouts, dropped connections). A reply with
+`x-should-retry: false` never is. `api.Reason(err)` is a few-word version of
+`Explain` for progress notes.
+
+## Retries
+
+`CreateMessage` and `CreateMessageStream` make one request each. Wrap them in
+`WithRetry` to send again after failures that may pass:
+
+```go
+err := c.WithRetry(ctx, func() (err error) {
+	reply, err = c.StreamMessage(ctx, req, show)
+	return err
+}, func(r api.Retry) bool {
+	// Called before each wait. Return false to give up, for example
+	// because part of the reply has already been shown.
+	fmt.Printf("%s, trying again in %s\n", api.Reason(r.Err), r.Wait)
+	return !shown
+})
+```
+
+`Client.Retry` (a `RetryPolicy`) sets the number of tries; its zero value is
+the normal policy: 4 tries, doubling waits with jitter, `Retry-After`
+respected up to a minute, no new try after 2 minutes. When all tries fail the
+last error comes back inside a `*RetryError`, and `Explain` adds "(Tried 4
+times.)". `ListModels` retries once by itself. Tests set `Sleep`, `Rand` and
+`Now` so nothing really waits. What users see: [NETWORK.md](NETWORK.md).
 
 ## Keeping the key safe
 

@@ -49,7 +49,8 @@ The totals are kept in `spending.json` in the settings folder
 no messages, no model names, no times. Months start on the 1st in your local
 time. `featherlight cost --reset` sets this month back to zero (earlier
 months are kept). Replies from `ask` and from chats both count; replies that
-were stopped with Ctrl-C count too, because the tokens were still used.
+were stopped with Ctrl-C or cut off by a dropped connection count too,
+because the tokens were still used.
 
 Only requests made by Featherlight on this computer are counted. Spending
 from other computers or other programs using the same key isn't — another
