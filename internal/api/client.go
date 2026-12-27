@@ -25,7 +25,8 @@ const (
 	// APIVersion is the anthropic-version header value.
 	APIVersion = "2023-06-01"
 	// DefaultTimeout bounds a whole non-streamed request. Old laptops on
-	// slow links need generous limits; Day 15 adds retries.
+	// slow links need generous limits (big requests get more, see
+	// uploadAllowance).
 	DefaultTimeout = 5 * time.Minute
 	// maxResponseBytes caps how much of a response body is read, so a
 	// broken proxy can't make the client eat all memory.
@@ -46,11 +47,15 @@ type Client struct {
 	// StreamIdleTimeout ends a streamed reply that sends nothing for this
 	// long. Defaults to DefaultStreamIdleTimeout.
 	StreamIdleTimeout time.Duration
+	// Retry says how often WithRetry sends a failed request again. The zero
+	// value is the normal policy.
+	Retry RetryPolicy
 }
 
 // New returns a client for the given API key with default settings.
 func New(apiKey, userAgent string) *Client {
-	return &Client{APIKey: apiKey, UserAgent: userAgent}
+	return &Client{APIKey: apiKey, UserAgent: userAgent,
+		HTTPClient: &http.Client{Timeout: DefaultTimeout, Transport: newTransport()}}
 }
 
 // String hides the key so a client printed with %v never leaks it.
@@ -110,7 +115,11 @@ func (r *MessageRequest) Validate() error {
 // CreateMessage sends a request and waits for the complete reply.
 func (c *Client) CreateMessage(ctx context.Context, req MessageRequest) (*MessageResponse, error) {
 	req.Stream = false
-	resp, err := c.post(ctx, "/v1/messages", req)
+	hc := *c.httpClient() // shallow copy so the caller's client is untouched
+	if hc.Timeout > 0 {
+		hc.Timeout += uploadAllowance(req)
+	}
+	resp, err := c.postWith(ctx, &hc, "/v1/messages", req)
 	if err != nil {
 		return nil, err
 	}
@@ -131,15 +140,10 @@ func (c *Client) CreateMessage(ctx context.Context, req MessageRequest) (*Messag
 	return &out, nil
 }
 
-// post sends body as JSON to path and returns the response when its status
-// is 2xx. Any other status is turned into an *APIError. The caller closes the
-// returned body.
-func (c *Client) post(ctx context.Context, path string, body MessageRequest) (*http.Response, error) {
-	return c.postWith(ctx, c.httpClient(), path, body)
-}
-
-// postWith is post with an explicit HTTP client (streams use one without a
-// total timeout).
+// postWith sends body as JSON to path using hc (streams use a client without
+// a total timeout) and returns the response when its status is 2xx. Any
+// other status is turned into an *APIError. The caller closes the returned
+// body.
 func (c *Client) postWith(ctx context.Context, hc *http.Client, path string, body MessageRequest) (*http.Response, error) {
 	if strings.TrimSpace(c.APIKey) == "" {
 		return nil, ErrNoAPIKey

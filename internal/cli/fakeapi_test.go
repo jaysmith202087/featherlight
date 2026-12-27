@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -56,6 +57,36 @@ type fakeAPI struct {
 	// caching with a 400 (error_400_cache.json), like an API that doesn't
 	// take cache_control.
 	refuseCache bool
+
+	// attempts is how many times clients try a request. The default, 1,
+	// never retries, so tests of a failure see it at once. waits records
+	// the pauses between tries (they aren't really waited out); onWait, if
+	// set, is called during each and may return an error to end it.
+	attempts int
+	waits    []time.Duration
+	onWait   func(ctx context.Context) error
+	// failStatus is the status failMessages uses (0: 529).
+	failStatus int
+	// cutBeforeText makes the next N streamed replies end right after their
+	// first event, before any text.
+	cutBeforeText int
+}
+
+// retry is the retry policy of the clients handed out.
+func (f *fakeAPI) retry() api.RetryPolicy {
+	n := f.attempts
+	if n == 0 {
+		n = 1
+	}
+	return api.RetryPolicy{Attempts: n, Sleep: func(ctx context.Context, d time.Duration) error {
+		f.mu.Lock()
+		f.waits = append(f.waits, d)
+		f.mu.Unlock()
+		if f.onWait != nil {
+			return f.onWait(ctx)
+		}
+		return ctx.Err()
+	}}
 }
 
 func newFakeAPI(t *testing.T) *fakeAPI {
@@ -76,7 +107,10 @@ func newFakeAPI(t *testing.T) *fakeAPI {
 		status := f.status
 		if r.URL.Path == "/v1/messages" && f.failMessages > 0 {
 			f.failMessages--
-			status = http.StatusServiceUnavailable + 26 // 529
+			status = 529
+			if f.failStatus != 0 {
+				status = f.failStatus
+			}
 			f.bodies = append(f.bodies, nil)
 		}
 		f.mu.Unlock()
@@ -135,7 +169,7 @@ func (f *fakeAPI) client(key string) *api.Client {
 		// Nothing listens on port 1: the connection is refused at once.
 		base = "http://127.0.0.1:1"
 	}
-	return &api.Client{APIKey: key, BaseURL: base, UserAgent: "featherlight/test",
+	return &api.Client{APIKey: key, BaseURL: base, UserAgent: "featherlight/test", Retry: f.retry(),
 		HTTPClient: &http.Client{Timeout: 5 * time.Second}}
 }
 
@@ -176,6 +210,10 @@ func (f *fakeAPI) serveMessage(w http.ResponseWriter, r *http.Request) {
 		f.blockMessages--
 		block = true
 	}
+	cut := req.Stream && f.cutBeforeText > 0
+	if cut {
+		f.cutBeforeText--
+	}
 	blocked := f.blocked
 	f.mu.Unlock()
 	if !req.Stream {
@@ -191,6 +229,9 @@ func (f *fakeAPI) serveMessage(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/event-stream")
 	data := f.fixture(stream)
+	if cut {
+		data = data[:strings.Index(string(data), "\n\n")+2]
+	}
 	if block || early {
 		// Send events up to the first text delta (or none), then hang.
 		if !early {

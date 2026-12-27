@@ -81,7 +81,19 @@ func (c *Client) ListModels(ctx context.Context) ([]ModelInfo, error) {
 
 // getJSON sends a GET request and decodes a 2xx JSON reply into out. Any
 // other status becomes an *APIError.
+//
+// It is tried a second time if the first fails in a way that may pass. Not
+// more often: callers have a saved or built-in list to fall back on, and
+// waiting for that is worse than using it.
 func (c *Client) getJSON(ctx context.Context, pathAndQuery string, out interface{}) error {
+	once := *c
+	if once.Retry.attempts() > 2 {
+		once.Retry.Attempts = 2
+	}
+	return once.WithRetry(ctx, func() error { return c.getJSONOnce(ctx, pathAndQuery, out) }, nil)
+}
+
+func (c *Client) getJSONOnce(ctx context.Context, pathAndQuery string, out interface{}) error {
 	if strings.TrimSpace(c.APIKey) == "" {
 		return ErrNoAPIKey
 	}

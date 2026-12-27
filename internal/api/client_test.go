@@ -44,7 +44,7 @@ func serve(t *testing.T, h http.HandlerFunc) *Client {
 	t.Helper()
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
-	return &Client{APIKey: testKey, BaseURL: srv.URL, UserAgent: "featherlight/test"}
+	return &Client{APIKey: testKey, BaseURL: srv.URL, UserAgent: "featherlight/test", Retry: RetryPolicy{Attempts: 1}}
 }
 
 // replyWith serves a fixture with the given status.

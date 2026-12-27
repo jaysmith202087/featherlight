@@ -5,6 +5,15 @@ Remove an entry (or move it to a "Resolved" note in PROGRESS.md) once fixed.
 
 ## Open
 
+- **2026-12-27 — Retries not yet tried on a real flaky link.** Day 15's
+  retries are tested against a local server and in a network namespace with
+  no network. On Day 40 (real hardware) also check: turn Wi-Fi off, send a
+  message, turn it on during the waits (the reply should come); close the lid
+  mid-chat, reopen and send a message (should not hang for 90 s); on Windows,
+  the offline message with the network cable out (it is matched by Windows'
+  English error text; other languages may get the generic "Couldn't reach the
+  API" message instead).
+
 - **2026-12-26 — Prompt caching not yet checked against the live API.**
   Day 14's caching (a `cache_control: {"type":"ephemeral"}` breakpoint on
   the newest message of each chat request) follows the documented request

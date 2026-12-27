@@ -56,6 +56,11 @@ reply has arrived, your message is dropped as well; press Up to get it back.
 At the prompt, Ctrl-C keeps its usual meaning (clear the line, or leave on
 an empty line).
 
+**If the connection drops or Claude is busy,** Featherlight waits a few
+seconds and tries again, up to 4 times, and shows that in place of the `...`.
+Ctrl-C stops the waiting. Details and what the error messages mean:
+[NETWORK.md](NETWORK.md).
+
 On a terminal, long lines are wrapped at spaces to fit the window, so words
 aren't split across lines. Indented lines and list items (`- item`,
 `1. item`) wrap with a hanging indent. Lines inside ``` code blocks are

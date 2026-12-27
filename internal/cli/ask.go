@@ -38,6 +38,7 @@ type askOptions struct {
 	system    string
 	noStream  bool
 	usage     bool
+	retries   int // times to try again after a failure that may pass
 }
 
 func askUsage(e io.Writer, fs *flag.FlagSet) {
@@ -66,6 +67,7 @@ func runAsk(env Env) int {
 	fs.StringVar(&opt.system, "system", "", "instructions for Claude, for example \"Answer in Spanish\"")
 	fs.BoolVar(&opt.noStream, "no-stream", false, "wait for the whole reply instead of showing it as it arrives")
 	fs.BoolVar(&opt.usage, "usage", false, "print the tokens used and the estimated cost after the reply (on stderr)")
+	fs.IntVar(&opt.retries, "retries", api.DefaultAttempts-1, "times to try again when the connection fails or Claude is busy (0: never)")
 	fs.Usage = func() { askUsage(env.Stderr, fs) }
 
 	words, err := parseInterspersed(fs, env.Args)
@@ -79,6 +81,13 @@ func runAsk(env Env) int {
 		fmt.Fprintf(env.Stderr, "featherlight: --max-tokens must be between 1 and %d\n", maxAskTokens)
 		return ExitUsage
 	}
+
+	if opt.retries < 0 || opt.retries > maxRetries {
+		fmt.Fprintf(env.Stderr, "featherlight: --retries must be between 0 and %d\n", maxRetries)
+		return ExitUsage
+	}
+	retriesSet := false
+	fs.Visit(func(f *flag.Flag) { retriesSet = retriesSet || f.Name == "retries" })
 
 	question, code := askQuestion(env, words)
 	if code != ExitOK {
@@ -94,6 +103,9 @@ func runAsk(env Env) int {
 		MaxTokens: sess.maxTokens,
 		Messages:  []api.Message{api.UserText(question)},
 		System:    strings.TrimSpace(opt.system),
+	}
+	if retriesSet {
+		sess.client.Retry.Attempts = opt.retries + 1
 	}
 	defer sess.close()
 	if sess.meter != nil {
@@ -326,20 +338,33 @@ func sendAsk(env Env, sess session, req api.MessageRequest, opt askOptions) int 
 	isTerm, width := replyTerminal(env)
 	out := newReplyWriter(env.Stdout, isTerm, width, 0)
 	out.canShow = sess.out.canShow
-	out.start()
-	var resp *api.MessageResponse
-	var err error
-	if opt.noStream {
-		resp, err = client.CreateMessage(ctx, req)
+	send := func() (*api.MessageResponse, error) {
+		if !opt.noStream {
+			return client.StreamMessage(ctx, req, out.WriteString)
+		}
+		resp, err := client.CreateMessage(ctx, req)
 		if resp != nil {
 			out.WriteString(resp.Text())
 		}
-	} else {
-		resp, err = client.StreamMessage(ctx, req, out.WriteString)
+		return resp, err
 	}
+	// record adds a try's tokens to this month's spending: also one that was
+	// cut off or stopped, because its tokens were still used.
+	record := func(r *api.MessageResponse) (usd float64, priced bool) {
+		if r == nil || sess.meter == nil {
+			return 0, false
+		}
+		usd, priced, problem := sess.meter.record(nonEmpty(r.Model, req.Model), r.Usage)
+		if problem != "" {
+			fmt.Fprintln(env.Stderr, "warning:", problem)
+		}
+		return usd, priced
+	}
+	resp, err := sendWithRetry(ctx, client, env.Stderr, out, send, func(lost *api.MessageResponse) { record(lost) })
 	wrote := out.wrote()
 	out.finish()
 
+	usd, priced := record(resp)
 	if err != nil {
 		if ctx.Err() != nil && errors.Is(err, context.Canceled) {
 			if wrote {
@@ -366,14 +391,6 @@ func sendAsk(env Env, sess session, req api.MessageRequest, opt askOptions) int 
 		}
 	}
 	model := nonEmpty(resp.Model, req.Model)
-	usd, priced := 0.0, false
-	if sess.meter != nil {
-		var problem string
-		usd, priced, problem = sess.meter.record(model, resp.Usage)
-		if problem != "" {
-			fmt.Fprintln(env.Stderr, "warning:", problem)
-		}
-	}
 	if opt.usage {
 		u := resp.Usage
 		fmt.Fprintf(env.Stderr, "Model: %s. Tokens: %d in, %d out.", model, u.InputTokens+u.CacheReadInputTokens+u.CacheCreationInputTokens, u.OutputTokens)
