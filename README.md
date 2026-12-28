@@ -47,7 +47,8 @@ messages, Ctrl-C stops a reply without leaving, and `/quit` leaves.
 `/save` keeps a conversation and `/load` (or `featherlight chat --continue`)
 picks it up later; `featherlight chats` lists saved chats, `/export` writes a
 Markdown copy, and `featherlight setup --autosave on` saves every chat for
-you. `/model` switches
+you. `/attach notes.txt` sends a text file with your next message and
+`/paste` takes several lines at once. `/model` switches
 model, `/new` starts over and `/cost` shows the tokens used and what they
 cost. See [docs/CHAT.md](docs/CHAT.md). After each reply a short line shows
 its tokens and estimated price; `featherlight cost` shows this month's

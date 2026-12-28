@@ -48,7 +48,17 @@ are the rules the API needs for the next message to be accepted, so a file
 that breaks them (for example after a hand edit) is refused with a message
 naming the bad message, and the conversation you had open is kept.
 
-Other limits when reading: 8 MB per file; a UTF-8 byte-order mark (Notepad)
+A message with attached files (`/attach`) has one text block per file before
+the block with your own words. Each looks like this, and Featherlight shows
+it by name instead of printing it:
+
+```
+<attached_file name="error.log">
+...the file's text...
+</attached_file>
+```
+
+Other limits: 32 MB per file; a UTF-8 byte-order mark (Notepad)
 is fine. Text from a saved file is shown with control characters removed,
 like any reply, so a file can't send escape codes to your terminal.
 
@@ -89,7 +99,8 @@ What's a good ...
 Try ...
 ```
 
-Times are in the computer's time zone. Claude's replies are already
+Attached files are listed by name and length (`*Attached: error.log (312
+lines)*`), not copied in. Times are in the computer's time zone. Claude's replies are already
 Markdown and are copied as they are, with two fixes: control characters
 (such as terminal escape codes) are removed, and a code block a stopped
 reply left open is closed so it can't swallow the rest of the file. Files

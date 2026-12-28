@@ -8,6 +8,11 @@
 // than the screen scrolls sideways instead of wrapping, so redrawing never
 // depends on knowing how the terminal wraps.
 //
+// A line can hold line breaks: text pasted into a terminal with "bracketed
+// paste" (most terminals since about 2010) goes in as one piece instead of
+// each pasted line acting as Enter, and Alt-Enter adds a line break by hand.
+// While editing, line breaks are shown as a paragraph mark.
+//
 // The caller puts the terminal in raw mode (see internal/term) around each
 // ReadLine call. The editor itself only reads bytes and writes text, so it is
 // tested by feeding it key sequences.
@@ -27,9 +32,27 @@ import (
 // typed so far is returned with it.
 var ErrInterrupted = errors.New("interrupted")
 
-// MaxLine caps the length of one line, in characters, so a runaway paste
-// can't use up a small laptop's memory. Longer input is ignored until Enter.
-const MaxLine = 32 << 10
+// MaxLine caps the length of one entry (typed or pasted), in characters, so
+// a runaway paste can't use up a small laptop's memory. Anything past it is
+// left out and counted in Editor.Dropped.
+const MaxLine = 256 << 10
+
+// NewlineMark is shown in place of a line break while editing. It is in
+// every old terminal font, including the Linux console's.
+const NewlineMark = '\u00b6'
+
+// maxEcho is how many lines of a multi-line entry are repeated on screen
+// once it is sent; the rest is summed up, so a long paste doesn't scroll the
+// conversation away.
+const maxEcho = 10
+
+// Escape sequences for bracketed paste. Terminals that don't know it ignore
+// the request.
+const (
+	pasteOn  = "\x1b[?2004h"
+	pasteOff = "\x1b[?2004l"
+	pasteEnd = "\x1b[201~"
+)
 
 // Editor reads lines from a terminal in raw mode.
 type Editor struct {
@@ -40,6 +63,13 @@ type Editor struct {
 	Width func() int
 	// History holds earlier lines for Up/Down. nil means no history.
 	History *History
+	// BracketedPaste asks the terminal to mark pasted text, so a paste of
+	// several lines becomes one entry. (Marked pastes are understood even
+	// when this is off.)
+	BracketedPaste bool
+	// Dropped is how many characters the last ReadLine left out because
+	// the entry was longer than MaxLine.
+	Dropped int
 }
 
 // key is one decoded key press.
@@ -68,6 +98,8 @@ const (
 	keyEOF // Ctrl-D
 	keyTab
 	keyTranspose
+	keyNewline // Alt-Enter
+	keyPaste   // start of a bracketed paste
 )
 
 // state is the line being edited.
@@ -80,13 +112,18 @@ type state struct {
 }
 
 // ReadLine shows prompt and reads one line. It returns the line without
-// its ending. Ctrl-C returns the text so far and ErrInterrupted; Ctrl-D on an
+// its ending; it holds "\n" only where text was pasted or Alt-Enter pressed. Ctrl-C returns the text so far and ErrInterrupted; Ctrl-D on an
 // empty line (or the end of input) returns io.EOF.
 func (e *Editor) ReadLine(prompt string) (string, error) {
 	s := &state{prompt: prompt, pw: VisibleWidth(prompt)}
 	var hist *historyCursor
 	if e.History != nil {
 		hist = e.History.cursor()
+	}
+	e.Dropped = 0
+	if e.BracketedPaste {
+		io.WriteString(e.Out, pasteOn)
+		defer io.WriteString(e.Out, pasteOff)
 	}
 	e.refresh(s)
 	for {
@@ -102,15 +139,15 @@ func (e *Editor) ReadLine(prompt string) (string, error) {
 		}
 		switch k {
 		case keyRune:
-			if len(s.buf) >= MaxLine {
-				continue
-			}
-			s.insert(r)
+			e.insert(s, r)
 		case keyTab:
 			// A real tab would make the column count unpredictable.
-			for i := 0; i < 4; i++ {
-				s.insert(' ')
-			}
+			e.insert(s, ' ', ' ', ' ', ' ')
+		case keyNewline:
+			e.insert(s, '\n')
+		case keyPaste:
+			// Errors (the input ended) show up again at the next key.
+			e.insert(s, e.readPaste()...)
 		case keyEnter:
 			e.finish(s)
 			return string(s.buf), nil
@@ -197,11 +234,90 @@ func (e *Editor) ReadLine(prompt string) (string, error) {
 	}
 }
 
-func (s *state) insert(r rune) {
-	s.buf = append(s.buf, 0)
-	copy(s.buf[s.pos+1:], s.buf[s.pos:])
-	s.buf[s.pos] = r
-	s.pos++
+// insert puts rs in at the cursor, as far as MaxLine allows.
+func (e *Editor) insert(s *state, rs ...rune) {
+	if room := MaxLine - len(s.buf); len(rs) > room {
+		e.Dropped += len(rs) - room
+		rs = rs[:room]
+	}
+	n := len(rs)
+	if n == 0 {
+		return
+	}
+	s.buf = append(s.buf, rs...)
+	if s.pos < len(s.buf)-n {
+		copy(s.buf[s.pos+n:], s.buf[s.pos:])
+		copy(s.buf[s.pos:], rs)
+	}
+	s.pos += n
+}
+
+// readPaste reads pasted text up to the terminal's end-of-paste mark. Line
+// ends become "\n" (terminals send "\r"), tabs are kept, and other control
+// characters and escape sequences are dropped, so pasted text can't act as
+// key presses. Ctrl-C ends the paste and then works as usual, in case a
+// terminal never sends the mark.
+func (e *Editor) readPaste() []rune {
+	var out []rune
+	add := func(r rune) {
+		if len(out) <= MaxLine {
+			out = append(out, r)
+		} else {
+			e.Dropped++
+		}
+	}
+	for {
+		b, err := e.In.ReadByte()
+		if err != nil {
+			return out
+		}
+		switch {
+		case b == 3:
+			e.In.UnreadByte()
+			return out
+		case b == 27:
+			if !e.pasteEscape() {
+				return out
+			}
+		case b == '\r':
+			// The buffer may end between "\r" and "\n"; the paste isn't over
+			// yet, so waiting for the next byte is safe.
+			if nb, _ := e.In.Peek(1); len(nb) == 1 && nb[0] == '\n' {
+				e.In.ReadByte()
+			}
+			add('\n')
+		case b == '\n' || b == '\t':
+			add(rune(b))
+		case b < 32 || b == 127:
+		case b < utf8.RuneSelf:
+			add(rune(b))
+		default:
+			if r, ok := e.readUTF8(b); ok && !unicode.IsControl(r) {
+				add(r)
+			}
+		}
+	}
+}
+
+// pasteEscape handles an ESC inside pasted text: it reads a control sequence
+// to its end and reports false if that was the end-of-paste mark.
+func (e *Editor) pasteEscape() (more bool) {
+	nb, err := e.In.Peek(1)
+	if err != nil || nb[0] != '[' {
+		return true // a lone ESC: drop it, keep what follows
+	}
+	seq := []byte{27}
+	for i := 0; i < 16; i++ {
+		c, err := e.In.ReadByte()
+		if err != nil {
+			return false
+		}
+		seq = append(seq, c)
+		if i > 0 && c >= 0x40 && c <= 0x7e {
+			break
+		}
+	}
+	return string(seq) != pasteEnd
 }
 
 func (s *state) deleteForward() {
@@ -252,7 +368,9 @@ func (e *Editor) refresh(s *state) {
 	var b strings.Builder
 	b.WriteString("\r")
 	b.WriteString(s.prompt)
-	b.WriteString(string(s.buf[s.scroll:end]))
+	for _, r := range s.buf[s.scroll:end] {
+		b.WriteRune(shown(r))
+	}
 	b.WriteString("\x1b[K\r")
 	if col := s.pw + runesWidth(s.buf[s.scroll:s.pos]); col > 0 {
 		b.WriteString("\x1b[")
@@ -262,10 +380,36 @@ func (e *Editor) refresh(s *state) {
 	io.WriteString(e.Out, b.String())
 }
 
+// shown is the one-column stand-in for a character that would move the
+// cursor: a paragraph mark for a line break, a space for a tab.
+func shown(r rune) rune {
+	switch r {
+	case '\n':
+		return NewlineMark
+	case '\t':
+		return ' '
+	}
+	return r
+}
+
 // finish redraws the whole line, letting the terminal wrap it, so what was
-// sent stays readable on screen, then moves to the next line.
+// sent stays readable on screen, then moves to the next line. Entries of
+// several lines are shown as such, up to maxEcho lines.
 func (e *Editor) finish(s *state) {
-	io.WriteString(e.Out, "\r"+s.prompt+string(s.buf)+"\x1b[K\r\n")
+	lines := strings.Split(strings.TrimRight(string(s.buf), "\n"), "\n")
+	more := 0
+	if len(lines) > maxEcho+1 { // never "1 more line": just show it
+		more = len(lines) - maxEcho
+		lines = lines[:maxEcho]
+	}
+	var b strings.Builder
+	b.WriteString("\r" + s.prompt)
+	b.WriteString(strings.Join(lines, "\x1b[K\r\n"))
+	b.WriteString("\x1b[K\r\n")
+	if more > 0 {
+		b.WriteString("... (" + strconv.Itoa(more) + " more lines)\r\n")
+	}
+	io.WriteString(e.Out, b.String())
 }
 
 // readKey reads and decodes one key press.
@@ -389,6 +533,8 @@ func (e *Editor) readEscape() key {
 		return keyDeleteWordForward // Alt-D
 	case 127, 8:
 		return keyDeleteWordBack // Alt-Backspace
+	case '\r', '\n':
+		return keyNewline // Alt-Enter
 	}
 	return keyNone
 }
@@ -455,6 +601,8 @@ func csiKey(params string, final byte) key {
 		return keyEnd
 	case '~':
 		switch params {
+		case "200":
+			return keyPaste
 		case "1", "7":
 			return keyHome
 		case "4", "8":

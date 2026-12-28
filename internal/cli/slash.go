@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jaysmith202087/featherlight/internal/api"
+	"github.com/jaysmith202087/featherlight/internal/attach"
 	"github.com/jaysmith202087/featherlight/internal/chats"
 	"github.com/jaysmith202087/featherlight/internal/cost"
 	"github.com/jaysmith202087/featherlight/internal/term"
@@ -28,6 +29,10 @@ type slashCommand struct {
 func slashCommands() []slashCommand {
 	return []slashCommand{
 		{"help", []string{"h", "?"}, "", "show this help", (*chat).cmdHelp},
+		{"attach", nil, "[file]", "send a text file with your next message (alone: list them)", (*chat).cmdAttach},
+		{"detach", []string{"unattach"}, "[name]", "remove an attached file (alone: all of them)", (*chat).cmdDetach},
+		{"paste", nil, "[text]", "paste or type several lines as one message", (*chat).cmdPaste},
+		{"retry", []string{"resend"}, "", "send the last message again if it failed", (*chat).cmdRetry},
 		{"new", []string{"reset"}, "", "start a new conversation", (*chat).cmdNew},
 		{"model", []string{"models"}, "[name]", "show the models, or switch model for this chat", (*chat).cmdModel},
 		{"save", nil, "[name]", "save this conversation (again: update it)", (*chat).cmdSave},
@@ -66,13 +71,14 @@ const (
 // parseSlash decides what a line starting with "/" is. "/save trip" is a
 // command with an argument; "/etc/hosts is missing" or "/ 2" is a message.
 // A line starting with "//" is a message with the first "/" removed, so
-// anything can be sent. It returns the kind, the command name and its
+// anything can be sent. Text of several lines (a paste) is always a message.
+// It returns the kind, the command name and its
 // argument, or for a message the text to send.
 func parseSlash(text string) (kind int, name, arg string) {
 	if strings.HasPrefix(text, "//") {
 		return slashMessage, "", text[1:]
 	}
-	if !strings.HasPrefix(text, "/") {
+	if !strings.HasPrefix(text, "/") || strings.Contains(text, "\n") {
 		return slashMessage, "", text
 	}
 	word, rest := text[1:], ""
@@ -133,6 +139,10 @@ func (c *chat) slash(text string) (send string, handled, quit bool) {
 	}
 	sc, _ := findSlash(name)
 	quit = sc.run(c, arg)
+	if c.outgoing != "" {
+		send, c.outgoing = c.outgoing, ""
+		return send, false, false
+	}
 	if !quit {
 		fmt.Fprintln(c.env.Stdout)
 	}
@@ -184,10 +194,14 @@ func (c *chat) cmdHelp(string) bool {
 		fmt.Fprintln(out, "  Backspace, Delete       delete a character")
 		fmt.Fprintln(out, "  Ctrl-W, Ctrl-U, Ctrl-K  delete the word before / to the start / to the end")
 		fmt.Fprintln(out, "  Up/Down                 earlier messages (also Ctrl-P/N)")
+		fmt.Fprintln(out, "  Alt-Enter               start a new line without sending")
 		fmt.Fprintln(out, "  Ctrl-L                  clear the screen")
 		fmt.Fprintln(out, "  Ctrl-C                  clear the line; on an empty line, leave")
+		fmt.Fprintln(out, "Several pasted lines stay one message; press Enter to send it. If your")
+		fmt.Fprintln(out, "terminal sends each line by itself instead, type /paste first.")
 	} else if c.in.interactive {
 		fmt.Fprintln(out, "Use Left/Right to edit and Up/Down for earlier messages.")
+		fmt.Fprintln(out, "Before pasting several lines, type /paste (or each line is sent by itself).")
 	}
 	if c.in.interactive {
 		fmt.Fprintln(out, "While Claude is replying, press Ctrl-C to stop the reply (the chat goes on).")
@@ -216,6 +230,7 @@ func (c *chat) cmdNew(arg string) bool {
 	}
 	c.reset()
 	fmt.Fprintln(c.env.Stdout, "New conversation. Claude won't see the earlier messages.")
+	c.stillAttached()
 	return false
 }
 
@@ -411,8 +426,12 @@ func (c *chat) overCapHold(text string) bool {
 		c.capOK = true
 		return false
 	}
+	c.unsent = text
 	fmt.Fprintf(c.env.Stdout, "Your monthly spending cap (%s) is reached: about %s used this month.\n", cost.FormatUSD(m.cap), cost.FormatUSD(m.month.USD))
 	fmt.Fprintln(c.env.Stdout, "Press Up and Enter to send the message anyway (the chat won't ask again),")
+	if c.in.editor == nil && strings.Contains(text, "\n") {
+		fmt.Fprintln(c.env.Stdout, "or /retry for a message of several lines,")
+	}
 	fmt.Fprintln(c.env.Stdout, "or type /quit. 'featherlight cost --cap' changes the cap.")
 	fmt.Fprintln(c.env.Stdout)
 	return true
@@ -507,7 +526,7 @@ func (c *chat) chatFile() *chats.Chat {
 	}
 	title := c.title
 	if title == "" && len(c.history) > 0 {
-		title = chats.Title(c.history[0].Content[0].Text, 60)
+		title = chats.Title(c.firstWords(), 60)
 	}
 	return &chats.Chat{
 		Title: title, Model: c.sess.model, System: c.system,
@@ -558,7 +577,7 @@ func (c *chat) autosave() {
 // freshPath picks a file name for a chat saved without a name: the date,
 // time and first words, with " 2", " 3"... added if that name is taken.
 func (c *chat) freshPath() string {
-	name := chats.AutoName(c.env.now(), c.history[0].Content[0].Text)
+	name := chats.AutoName(c.env.now(), c.firstWords())
 	base := strings.TrimSuffix(name, chats.Ext)
 	p := filepath.Join(c.chatsDir(), name)
 	for i := 2; fileExists(p) && i < 1000; i++ {
@@ -623,9 +642,14 @@ func (c *chat) open(path string, ch *chats.Chat, switchModel bool) {
 	}
 	if n := len(c.history); n >= 2 {
 		fmt.Fprintln(out, "The last exchange:")
-		c.show(chatPrompt, sgrYou, c.history[n-2].Content[0].Text)
-		c.show(replyLabel, sgrClaude, c.history[n-1].Content[0].Text)
+		files, text := attach.Split(c.history[n-2])
+		for _, f := range files {
+			fmt.Fprintf(out, "[attached: %s]\n", c.printable(describeFile(f)))
+		}
+		c.show(chatPrompt, sgrYou, text)
+		c.show(replyLabel, sgrClaude, messageText(c.history[n-1]))
 	}
+	c.stillAttached()
 }
 
 // loadPath finds the file /load should open: a number from the last list,
@@ -697,7 +721,7 @@ func (c *chat) cmdExport(arg string) bool {
 	case c.file != "":
 		path = markdownPathFor(c.file)
 	default:
-		name := chats.AutoName(c.env.now(), c.history[0].Content[0].Text)
+		name := chats.AutoName(c.env.now(), c.firstWords())
 		path = filepath.Join(c.chatsDir(), strings.TrimSuffix(name, chats.Ext)+chats.MarkdownExt)
 	}
 	if err := writeMarkdown(path, c.chatFile()); err != nil {

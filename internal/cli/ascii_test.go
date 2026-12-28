@@ -17,7 +17,7 @@ import (
 // replies, which can contain anything, are handled by fallbackText instead.
 func TestMessagesAreASCII(t *testing.T) {
 	var files []string
-	for _, dir := range []string{".", "../config", "../models", "../api"} {
+	for _, dir := range []string{".", "../config", "../models", "../api", "../attach"} {
 		m, err := filepath.Glob(filepath.Join(dir, "*.go"))
 		if err != nil {
 			t.Fatal(err)

@@ -8,6 +8,21 @@ All notable changes to Featherlight are listed here. The format follows
 
 ### Added
 
+- `/attach <file>` in chat: send text files with your next message (up to
+  256 KB each, 10 files or 512 KB per message). Shows the size, estimated
+  tokens and price first; old encodings are converted; folders, devices,
+  binary files and the API key file are refused, with advice for PDF, Word,
+  spreadsheet and picture files. `/detach` removes them.
+- Pasting several lines on Linux and macOS makes one message, sent when you
+  press Enter (bracketed paste); Alt-Enter starts a new line. `/paste` does
+  the same on Windows and in old terminals: end with `/end`.
+- `/retry` sends the last failed message again.
+- Saved chats and Markdown exports show attached files by name. The size
+  limit for saved chats is now 32 MB (was 8 MB), and a chat over it is
+  refused when saving instead of when opening.
+- A chat entry over 262,144 characters is no longer cut silently: it is held,
+  with a note.
+
 - Flaky-network handling (docs/NETWORK.md): `ask` and chat messages are sent
   again, up to 4 tries, after dropped or timed-out connections, rate limits,
   overload and server errors, with growing waits (or the wait the API asks

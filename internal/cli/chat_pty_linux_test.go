@@ -161,3 +161,45 @@ func TestChatRealCtrlCStopsReply(t *testing.T) {
 	}
 	equalTurns(t, turns(t, s, 1), "user: Long story please", "assistant: Hello", "user: Thanks")
 }
+
+// TestChatPasteOnRealTerminal pastes several lines the way a terminal with
+// bracketed paste does: one message, and the mode is off again at the end.
+func TestChatPasteOnRealTerminal(t *testing.T) {
+	m, slave := openPTY(t)
+	if lflag(t, slave)&syscall.ICANON == 0 {
+		t.Skip("pty doesn't start in canonical mode")
+	}
+	s := newAskEnv(t)
+	var out, errb lockedBuffer
+	done := make(chan int, 1)
+	go func() {
+		done <- RunEnv(Env{
+			Stdin: slave, Stdout: &out, Stderr: &errb,
+			Getenv:    func(k string) string { return s.env[k] },
+			NewClient: s.api.client,
+			Now:       func() time.Time { return testNow },
+		})
+	}()
+	raw := func() bool { return lflag(t, slave)&syscall.ICANON == 0 }
+	waitUntil(t, "raw mode at the first prompt", raw)
+	waitUntil(t, "bracketed paste on", func() bool { return strings.Contains(out.String(), "\x1b[?2004h") })
+	m.Write([]byte("\x1b[200~one\r\ttwo\r\x1b[201~"))
+	waitUntil(t, "the pasted text", func() bool { return strings.Contains(out.String(), "one\u00b6 two\u00b6") })
+	if s.api.messageCount() != 0 {
+		t.Error("sent before Enter")
+	}
+	m.Write([]byte("\r"))
+	waitUntil(t, "the reply", func() bool { return s.api.messageCount() == 1 })
+	waitUntil(t, "raw mode at the second prompt", raw)
+	m.Write([]byte{4})
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("chat didn't end after Ctrl-D")
+	}
+	equalTurns(t, turns(t, s, 0), "user: one\n\ttwo")
+	o := out.String()
+	if strings.LastIndex(o, "\x1b[?2004l") < strings.LastIndex(o, "\x1b[?2004h") {
+		t.Error("bracketed paste left on")
+	}
+}

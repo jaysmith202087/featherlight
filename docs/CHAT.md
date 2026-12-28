@@ -43,6 +43,58 @@ under the date and first words; `/save <name>` then renames it rather than
 leaving a copy behind. Autosave is off by default so nothing lands on disk
 unless you want it to. More about the files: [CHATS.md](CHATS.md).
 
+## Attaching a text file
+
+```
+You: /attach ~/Documents/error log.txt
+Attached error log.txt, 312 lines, 12 KB (about 3,500 tokens, $0.0004).
+It goes with your next message: type your question and press Enter.
+
+You [1 file]: Why does this keep crashing?
+```
+
+- **Text files only**, up to 256 KB each, and at most 10 files or 512 KB on
+  one message. Logs, code, CSV, Markdown, config files and notes all work. For
+  a Word document, a PDF or a spreadsheet, save it as plain text or CSV first.
+- No quotes are needed around names with spaces. In many terminals you can
+  type `/attach ` and drag the file onto the window.
+- Files saved in old Windows encodings or UTF-16 are converted.
+- `/attach` alone lists what is waiting; `/detach` removes it (`/detach 2` or
+  `/detach notes.txt` removes one). If a message fails, its files stay
+  attached. Attach a file again to pick up changes.
+- Claude gets the file's contents and its name, not the folder it is in. The
+  file with your API key can't be attached, and you are warned if another
+  file seems to contain an Anthropic key.
+- The file becomes part of the conversation, so it counts towards the cost of
+  the following messages too (prompt caching makes that much cheaper). A file
+  bigger than the chat's token budget (32,000 tokens, very roughly 110 KB)
+  is seen only with the message it goes with; type `/context off` first if
+  you want to ask follow-up questions. See [CONTEXT.md](CONTEXT.md).
+- `/save` keeps the full text of attached files; `/export` lists only their
+  names.
+
+## Several lines in one message
+
+- **Linux and macOS:** just paste. In nearly every terminal the lines stay
+  together (each line break shows as `¶` while you edit) and nothing is sent
+  until you press Enter. Alt-Enter starts a new line by hand (on macOS
+  Terminal, turn on "Use Option as Meta key" for that).
+- **Windows, and terminals where each pasted line is sent by itself:** type
+  `/paste` first, then paste, then type `/end` on a line by itself:
+
+```
+You: /paste Explain this error:
+Paste or type your text. Then type /end on a line by itself to send it, or /cancel.
+| Traceback (most recent call last):
+|   File "app.py", line 3, in <module>
+| /end
+```
+
+Words after `/paste` go in front of the text, as a question about it. Inside
+`/paste`, lines that look like commands are just text. If a message of
+several lines fails, `/retry` sends it again. For anything long, `/attach` is
+easier.
+
 ## Replies
 
 Replies appear word by word as Claude writes them. While you wait for the
@@ -86,6 +138,10 @@ Type these at the `You:` prompt.
 | Type | To |
 | --- | --- |
 | `/help` (also `/h`, `/?`) | Show the commands and editing keys. |
+| `/attach <file>` | Send a text file with your next message ([details](#attaching-a-text-file)). `/attach` alone lists the files waiting. |
+| `/detach [number or name]` | Remove one attached file, or all of them. |
+| `/paste [question]` | Paste or type several lines as one message; end with `/end` ([details](#several-lines-in-one-message)). |
+| `/retry` (also `/resend`) | Send the last message again if it failed or was stopped before a reply. |
 | `/new` (also `/reset`) | Start a new conversation. Claude forgets the earlier messages; the model and any `--system` instructions stay. |
 | `/model` | Show the models, with the one in use marked. |
 | `/model <name>` | Switch model for the rest of this chat: a number from the list, a name such as `sonnet` or `opus`, or a full ID. Claude still sees the whole conversation. Your default doesn't change (use `featherlight models use <name>` for that). |
@@ -107,7 +163,8 @@ suggestion (`/sav` → "Did you mean /save?").
 word is one of the commands above (or a single unknown word, which gets an
 "Unknown command" note). Anything else — `/etc/hosts is missing` — is sent to
 Claude as written. To send something that starts with a command word, type
-`//` at the start: `//help me` sends `/help me`.
+`//` at the start: `//help me` sends `/help me`. Text of several lines is
+never a command.
 
 **Nothing is lost by accident.** `/new` and `/load` on a conversation with
 unsaved changes ask first: type `/save`, or type the same command again to go
@@ -152,6 +209,7 @@ On Linux and macOS, Featherlight has its own line editor:
 | Ctrl-U / Ctrl-K | Delete to the start / to the end of the line |
 | Ctrl-T | Swap the two characters around the cursor |
 | Up / Down (Ctrl-P / Ctrl-N) | Earlier messages you typed in this chat |
+| Alt-Enter | Start a new line without sending |
 | Ctrl-L | Clear the screen |
 | Ctrl-C | Clear the line; on an empty line, leave (while Claude is replying: stop the reply) |
 | Ctrl-D | Leave (on an empty line) |
@@ -172,7 +230,7 @@ encodings: see [TERMINAL.md](TERMINAL.md).
 If a reply fails (no connection, Anthropic overloaded, and so on) the error is
 explained, and neither your message nor the broken reply is kept in the
 conversation, so the chat stays usable. Press Up to get your message back and
-send it again.
+send it again, or type `/retry`. Attached files stay attached.
 
 A reply cut off by the length limit is kept, with a note; ask Claude to
 continue, or start again with a larger `--max-tokens`.
@@ -190,8 +248,10 @@ For a single question, `featherlight ask` (see [ASK.md](ASK.md)) is simpler.
 
 ## Known limits (for now)
 
-- Pasting several lines sends each line as its own message. A multi-line
-  paste mode is planned (`/attach` and paste mode, v0.2).
+- On Windows, pasting several lines without `/paste` sends each line as its
+  own message.
+- One entry can hold 262,144 characters (`/paste`: 1 MB). Longer ones aren't
+  sent; use `/attach` with a part of the text.
 - On Linux and macOS the terminal shows `^C` where you pressed Ctrl-C during
   a reply. That's the terminal's own echo; nothing is wrong.
 - When old messages stop being sent (past the context budget) they are
