@@ -36,10 +36,11 @@ const Version = 1
 // Ext is the file extension of saved chats.
 const Ext = ".json"
 
-// MaxFileSize caps the size of a chat file that will be read. A long text
-// conversation is a few hundred kilobytes; the cap stops a wrong file (a
-// video renamed .json) from filling the memory of a 1 GB laptop.
-const MaxFileSize = 8 << 20
+// MaxFileSize caps the size of a chat file. A long text conversation is a few
+// hundred kilobytes, and each message can carry up to half a megabyte of
+// attached files; the cap stops a wrong file (a video renamed .json) from
+// filling the memory of a 1 GB laptop.
+const MaxFileSize = 32 << 20
 
 // maxNameRunes caps the length of a chat's file name (without extension),
 // well inside the 255-character limit of every file system and the 260
@@ -154,6 +155,10 @@ func Save(path string, c *Chat) error {
 	data, err := Encode(c)
 	if err != nil {
 		return err
+	}
+	if len(data) > MaxFileSize {
+		// It couldn't be opened again.
+		return fmt.Errorf("the conversation is too large to save (limit %d MB); use /export for a copy to read, and /new to start afresh", MaxFileSize>>20)
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return &config.FileError{Path: filepath.Dir(path), Problem: "can't create the folder: " + config.PlainOSError(err), Err: err}

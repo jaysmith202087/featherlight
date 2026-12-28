@@ -5,6 +5,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/jaysmith202087/featherlight/internal/attach"
 )
 
 // MarkdownExt is the file extension of exported chats.
@@ -32,6 +34,9 @@ type MarkdownOptions struct {
 //     stopped half-way, say) gets the closing fence, so it can't swallow
 //     the rest of the document.
 //
+// Attached files are listed by name and length, not copied in: they can be
+// far longer than the conversation. The JSON file has their full text.
+//
 // The JSON file stays the copy Featherlight reads back; Markdown is for
 // reading, printing, pasting into notes or sharing.
 func Markdown(c *Chat, opt MarkdownOptions) []byte {
@@ -42,7 +47,8 @@ func Markdown(c *Chat, opt MarkdownOptions) []byte {
 	var b strings.Builder
 	title := oneLine(c.Title)
 	if title == "" && len(c.Messages) > 0 && len(c.Messages[0].Content) > 0 {
-		title = Title(c.Messages[0].Content[0].Text, 60)
+		_, first := attach.Split(c.Messages[0])
+		title = Title(first, 60)
 	}
 	if title == "" {
 		title = "Conversation with Claude"
@@ -86,13 +92,16 @@ func Markdown(c *Chat, opt MarkdownOptions) []byte {
 		} else {
 			b.WriteString("## Claude\n\n")
 		}
-		var parts []string
-		for _, blk := range m.Content {
-			if blk.Type == "text" {
-				parts = append(parts, blk.Text)
+		files, words := attach.Split(m)
+		for _, f := range files {
+			n := f.Lines()
+			unit := " lines"
+			if n == 1 {
+				unit = " line"
 			}
+			b.WriteString("*Attached: " + escapeLine(oneLine(f.Name)) + " (" + strconv.Itoa(n) + unit + ")*\n\n")
 		}
-		text := strings.Trim(clean(strings.Join(parts, "\n\n")), "\n")
+		text := strings.Trim(clean(words), "\n")
 		b.WriteString(closeFences(text) + "\n\n")
 	}
 	out := strings.TrimRight(b.String(), "\n") + "\n"

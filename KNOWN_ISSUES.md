@@ -5,6 +5,14 @@ Remove an entry (or move it to a "Resolved" note in PROGRESS.md) once fixed.
 
 ## Open
 
+- **2026-12-28 — `/paste` and `/attach` not yet tried on real Windows, and
+  the attached-file wrapper not yet tried on the live API.** On Day 39/40
+  check on Windows 7 and 10: `/paste`, paste 20+ lines (with tabs, blank
+  lines and accents), `/end`; `/attach` with a dragged file (quoted path) and
+  a Notepad "ANSI" file; a real macOS Terminal and the Linux text console:
+  a multi-line paste shows line breaks as a paragraph mark. With a key, ask
+  about an attached file and check Claude names and quotes it correctly.
+
 - **2026-12-27 — Retries not yet tried on a real flaky link.** Day 15's
   retries are tested against a local server and in a network namespace with
   no network. On Day 40 (real hardware) also check: turn Wi-Fi off, send a

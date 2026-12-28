@@ -53,7 +53,7 @@ func (h *History) Len() int {
 
 func isBlank(s string) bool {
 	for _, r := range s {
-		if r != ' ' && r != '\t' {
+		if r != ' ' && r != '\t' && r != '\n' {
 			return false
 		}
 	}

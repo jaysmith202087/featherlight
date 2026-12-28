@@ -13,6 +13,7 @@ import (
 	"unicode"
 
 	"github.com/jaysmith202087/featherlight/internal/api"
+	"github.com/jaysmith202087/featherlight/internal/attach"
 	"github.com/jaysmith202087/featherlight/internal/chats"
 	"github.com/jaysmith202087/featherlight/internal/cost"
 	"github.com/jaysmith202087/featherlight/internal/lineedit"
@@ -42,6 +43,7 @@ func chatUsage(e io.Writer, fs *flag.FlagSet) {
 	fmt.Fprintln(e, "saved one, /model switches model, /new starts over, /cost shows tokens and cost.")
 	fmt.Fprintln(e, "In long chats only the newest messages are sent, up to a token budget, and")
 	fmt.Fprintln(e, "prompt caching makes follow-ups cheaper: /context shows and changes this.")
+	fmt.Fprintln(e, "/attach <file> sends a text file with your next message; /paste takes several lines.")
 	fmt.Fprintln(e, "Type /quit or press Ctrl-D (Ctrl-Z then Enter on Windows) to leave.")
 	fmt.Fprintln(e, "Nothing is saved unless you type /save, or turn on autosave with")
 	fmt.Fprintln(e, "'featherlight setup --autosave on'.")
@@ -151,6 +153,13 @@ type chat struct {
 	system  string
 	in      *chatInput
 	history []api.Message // alternating user / assistant turns
+	// files go with the next message (/attach); see attach.go.
+	files []attach.File
+	// outgoing is a message a command wants sent (/paste, /retry); slash
+	// hands it on.
+	outgoing string
+	// unsent is the last message that failed or was held back, for /retry.
+	unsent string
 	// notedEncoding is set once the user has been told that their input
 	// wasn't UTF-8 and how it was read.
 	notedEncoding bool
@@ -221,9 +230,8 @@ func (c *chat) run() int {
 		}
 		fmt.Fprintln(out)
 	}
-	prompt := c.sess.out.paint(sgrYou, strings.TrimSpace(chatPrompt)) + " "
 	for {
-		line, err := c.in.read(prompt)
+		line, err := c.in.read(c.prompt())
 		switch {
 		case errors.Is(err, lineedit.ErrInterrupted):
 			if strings.TrimSpace(line) == "" {
@@ -245,6 +253,12 @@ func (c *chat) run() int {
 			continue
 		}
 		c.in.history.Add(line)
+		if n := c.in.dropped(); n > 0 {
+			fmt.Fprintf(c.env.Stdout, "That was too long: the last %s characters were left out, so it wasn't sent.\n", groupDigits(n))
+			fmt.Fprintln(c.env.Stdout, "Press Up and Enter to send the shorter version, or put the text in a file and use /attach.")
+			fmt.Fprintln(c.env.Stdout)
+			continue
+		}
 		c.armed, c.pending = c.pending, ""
 		send, handled, quit := c.slash(text)
 		if quit {
@@ -298,7 +312,8 @@ func (c *chat) bye() int {
 // the history (Up arrow).
 func (c *chat) turn(text string) {
 	env := c.env
-	c.history = append(c.history, api.UserText(text))
+	c.history = append(c.history, attach.Message(c.files, text))
+	c.unsent = text // until a reply arrives
 	msgs, raw := c.prepare()
 	req := api.MessageRequest{
 		Model:     c.sess.model,
@@ -374,7 +389,7 @@ func (c *chat) turn(text string) {
 		}
 	}
 	if err != nil && ctx.Err() != nil && errors.Is(err, context.Canceled) {
-		c.stopped(reply)
+		c.stopped(text, reply)
 		return
 	}
 	if err != nil {
@@ -388,7 +403,7 @@ func (c *chat) turn(text string) {
 			fmt.Fprintf(env.Stderr, "Model used: %s. Leave the chat and run 'featherlight models --refresh' to see the current list.\n", req.Model)
 		}
 		if c.in.interactive {
-			fmt.Fprintln(env.Stderr, "Your message wasn't kept. Press Up to get it back and send it again.")
+			fmt.Fprintln(env.Stderr, "Your message wasn't kept. "+c.howToResend(text))
 		}
 		fmt.Fprintln(env.Stdout)
 		return
@@ -402,28 +417,35 @@ func (c *chat) turn(text string) {
 		fmt.Fprintln(env.Stderr, "(Claude sent an empty reply, so this exchange won't be part of the conversation.)")
 	} else {
 		c.history = append(c.history, api.AssistantText(reply))
-		c.dirty = true
+		c.sent()
 		c.autosave()
 	}
 	c.costNotes()
 	fmt.Fprintln(env.Stdout)
 }
 
-// stopped finishes a turn the user stopped with Ctrl-C; partial is the
-// reply text that had arrived.
-func (c *chat) stopped(partial string) {
+// sent notes that the newest message is now part of the conversation: its
+// attached files went with it.
+func (c *chat) sent() {
+	c.dirty = true
+	c.files, c.unsent = nil, ""
+}
+
+// stopped finishes a turn the user stopped with Ctrl-C; text is the message
+// sent and partial the reply text that had arrived.
+func (c *chat) stopped(text, partial string) {
 	env := c.env
 	// The API refuses an assistant turn that ends in white space.
 	partial = strings.TrimRightFunc(partial, unicode.IsSpace)
 	if partial != "" {
 		c.history = append(c.history, api.AssistantText(partial))
-		c.dirty = true
+		c.sent()
 		fmt.Fprintln(env.Stderr, "(Stopped. Claude will remember its reply up to here.)")
 		c.autosave()
 	} else {
 		c.history = c.history[:len(c.history)-1]
 		if c.in.interactive {
-			fmt.Fprintln(env.Stderr, "(Stopped before Claude replied. Press Up to get your message back.)")
+			fmt.Fprintln(env.Stderr, "(Stopped before Claude replied. "+c.howToGetBack(text)+")")
 		} else {
 			fmt.Fprintln(env.Stderr, "(Stopped before Claude replied.)")
 		}
@@ -473,7 +495,10 @@ func newChatInput(env Env) *chatInput {
 					return term.Width(f)
 				}
 			}
-			ci.editor = &lineedit.Editor{In: ci.in, Out: env.Stdout, History: ci.history, Width: width}
+			ci.editor = &lineedit.Editor{
+				In: ci.in, Out: env.Stdout, History: ci.history, Width: width,
+				BracketedPaste: env.Getenv("TERM") != "dumb",
+			}
 		}
 	}
 	return ci
@@ -503,6 +528,15 @@ func (ci *chatInput) read(prompt string) (string, error) {
 		return "", err
 	}
 	return strings.TrimRight(s, "\r\n"), nil
+}
+
+// dropped is how many characters of the last line were left out because it
+// was too long (line editor only).
+func (ci *chatInput) dropped() int {
+	if ci.editor == nil {
+		return 0
+	}
+	return ci.editor.Dropped
 }
 
 // readLimitedLine reads one line, keeping at most limit bytes of it (the

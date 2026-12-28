@@ -206,8 +206,9 @@ func TestMaxLine(t *testing.T) {
 	if n := len([]rune(got)); n != MaxLine {
 		t.Errorf("length = %d characters, want %d", n, MaxLine)
 	}
-	// A paste arrives all at once: the editor shouldn't redraw per key.
-	if n := strings.Count(out.String(), "\x1b[K"); n > 20 {
+	// A paste arrives in bursts: the editor should redraw about once per
+	// 4 KB read, not per key.
+	if n := strings.Count(out.String(), "\x1b[K"); n > len(in)/4096+5 {
 		t.Errorf("%d redraws for one pasted line; want only a few", n)
 	}
 }
