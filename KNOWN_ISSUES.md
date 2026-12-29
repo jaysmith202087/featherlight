@@ -49,8 +49,10 @@ Remove an entry (or move it to a "Resolved" note in PROGRESS.md) once fixed.
   Day 7 `git push origin v0.1.0-alpha` was refused (HTTP 403) and the GitHub
   API refused both creating a release and creating the tag ref. Pushing
   branches to `main` works. The v0.1.0-alpha tag and pre-release need Jared:
-  see docs/releases/v0.1.0-alpha.md. The same will apply to v0.2.0-beta
-  (Day 17), v0.3.0-beta (Day 32), v0.9.0-rc1 (Day 44) and v1.0 (Day 60)
+  see docs/releases/v0.1.0-alpha.md. Tried again on Day 17 (2026-12-29):
+  pushing v0.2.0-beta was refused the same way, so it also waits on Jared:
+  docs/releases/v0.2.0-beta.md (it replaces the alpha, which can be
+  skipped). The same will apply to v0.3.0-beta (Day 32), v0.9.0-rc1 (Day 44) and v1.0 (Day 60)
   unless the session's GitHub permissions change; each release day should
   prepare a docs/releases/<tag>.md like this one.
 

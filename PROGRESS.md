@@ -77,7 +77,7 @@ first unchecked day. Days are tracked by number, not calendar date.
 - [x] Day 17 — Review, write terminal user docs, tag v0.2.0-beta.
   - 2026-12-29: Reviewed all Phase 2 code and walked through setup → chat → save → resume in a real terminal against a stand-in API. Fixed 7 bugs, each with a test written first (`review_day17_test.go`): `/save` could delete an autosaved chat when the new name was the same file; a failed big message left older ones trimmed; `/export` after `/load` could overwrite silently; quotes ended up in chat names; `chats open/show` refused names with spaces; piped lines over 1 MB were cut and sent; `/cost` counted failed requests. New docs/GETTING_STARTED.md (download to first chat, for non-programmers) and docs/README.md (index); README quick start rewritten; ASK/CHAT/SECURITY brought up to date; CHANGELOG `[0.2.0-beta]`. `docs_test.go` checks links, that every chat command is documented, and that help fits 80 columns.
   - Decisions: the alpha was never published, so docs link to the general releases page and docs/releases/v0.2.0-beta.md tells Jared to skip the alpha; setup now ends with "To start chatting, run: featherlight". Idle memory measured: about 8 MB (linux/amd64).
-  - Follow-up: tag and pre-release status is in docs/releases/v0.2.0-beta.md. Day 18 starts the web server. Day 34's double-click start file should run setup when there is no key (today the window would just close).
+  - Follow-up: the tag push was refused again (HTTP 403), so the v0.2.0-beta tag and pre-release wait on Jared: docs/releases/v0.2.0-beta.md. Day 18 starts the web server. Day 34's double-click start file should run setup when there is no key (today the window would just close).
 
 ## Phase 3 — Light web page
 
