@@ -1,8 +1,8 @@
 # One-shot questions: `featherlight ask`
 
 `featherlight ask` sends Claude a single question and prints the reply as it
-arrives. Nothing is saved, and there is no conversation history — each `ask`
-starts fresh. (Interactive chat with history arrives in v0.2.)
+arrives. Nothing is saved, and there is no conversation history: each `ask`
+starts fresh. For a conversation, run `featherlight` (see [CHAT.md](CHAT.md)).
 
 Before the first question, run `featherlight setup` once to save your API key.
 
@@ -27,8 +27,10 @@ dmesg | tail -n 20 | featherlight ask "What is wrong with this machine?" -
 echo "What is RAM?" | featherlight ask        # no words: the pipe is the question
 ```
 
-Piped text must be UTF-8 and at most 1 MB, so a mistaken pipe can't use up a
-small laptop's memory or run up a large bill.
+Piped text can be at most 1 MB, so a mistaken pipe can't use up a small
+laptop's memory or run up a large bill. UTF-8, UTF-16 and old Windows
+encodings all work (see [TERMINAL.md](TERMINAL.md#text-you-pipe-in)); binary
+files are refused.
 
 To ask something that begins with a dash, put `--` first:
 `featherlight ask -- "-v means verbose?"`.
@@ -44,7 +46,7 @@ Options can go before or after the question.
 | `--system <text>` | Instructions for Claude, such as a language or a style. |
 | `--no-stream` | Wait for the whole reply, then print it. Useful on links where streaming is unreliable. |
 | `--retries <n>` | Times to try again when the connection fails or Claude is busy (0–10; default 3). See [NETWORK.md](NETWORK.md). |
-| `--usage` | After the reply, print the model and token counts (on stderr). |
+| `--usage` | After the reply, print the model, token counts and estimated cost (on stderr). |
 
 ## What you see
 

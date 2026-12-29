@@ -155,7 +155,7 @@ func TestChatSlashCommands(t *testing.T) {
 	if code != ExitOK {
 		t.Fatalf("code %d, stderr %q", code, errOut)
 	}
-	if strings.Count(out, "/quit           leave") != 2 {
+	if strings.Count(out, "leave (or press Ctrl-D") != 2 {
 		t.Errorf("help not shown twice:\n%s", out)
 	}
 	if !strings.Contains(out, "Unknown command /frobnicate") {
@@ -326,12 +326,17 @@ func TestChatEditorHelpListsKeys(t *testing.T) {
 func TestReadLimitedLine(t *testing.T) {
 	long := strings.Repeat("x", 10000)
 	r := bufio.NewReaderSize(strings.NewReader(long+"\nnext\n"), 16)
-	got, err := readLimitedLine(r, 100)
-	if err != nil || got != strings.Repeat("x", 100) {
-		t.Errorf("got %d bytes, %v", len(got), err)
+	got, cut, err := readLimitedLine(r, 100)
+	if err != nil || got != strings.Repeat("x", 100) || cut != 9900 {
+		t.Errorf("got %d bytes, %d cut, %v", len(got), cut, err)
 	}
-	got, err = readLimitedLine(r, 100)
-	if err != nil || got != "next\n" {
-		t.Errorf("next line = %q, %v", got, err)
+	got, cut, err = readLimitedLine(r, 100)
+	if err != nil || got != "next\n" || cut != 0 {
+		t.Errorf("next line = %q, %d cut, %v", got, cut, err)
+	}
+	// A line that only just fits lost nothing but its line end.
+	r = bufio.NewReader(strings.NewReader("12345\n"))
+	if got, cut, err = readLimitedLine(r, 5); err != nil || got != "12345" || cut != 0 {
+		t.Errorf("line at the limit = %q, %d cut, %v", got, cut, err)
 	}
 }

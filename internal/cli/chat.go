@@ -71,6 +71,10 @@ func runChat(env Env) int {
 		return ExitUsage
 	}
 	if fs.NArg() > 0 {
+		if *resume != "" {
+			fmt.Fprintf(env.Stderr, "featherlight: put quotes around a chat name with spaces, for example: featherlight chat --resume \"%s %s\"\n", *resume, fs.Arg(0))
+			return ExitUsage
+		}
 		fmt.Fprintf(env.Stderr, "featherlight: chat doesn't take a question on the command line (got %q).\n", strings.Join(fs.Args(), " "))
 		fmt.Fprintln(env.Stderr, `Start the chat and type it there, or use: featherlight ask "your question"`)
 		return ExitUsage
@@ -244,9 +248,12 @@ func (c *chat) run() int {
 			fmt.Fprintln(c.env.Stderr, "featherlight:", err)
 			return ExitError
 		}
-		text, ok := c.decode(line)
-		if !ok {
-			continue
+		text := line
+		if c.in.dropped() == 0 { // else it may end in half a character
+			var ok bool
+			if text, ok = c.decode(line); !ok {
+				continue
+			}
 		}
 		text = strings.TrimSpace(strings.TrimPrefix(text, "\uFEFF"))
 		if text == "" {
@@ -254,6 +261,11 @@ func (c *chat) run() int {
 		}
 		c.in.history.Add(line)
 		if n := c.in.dropped(); n > 0 {
+			if c.in.editor == nil {
+				// Read from the Windows console, a script or a file.
+				c.errorf("that line was too long (the limit is %d KB), so it wasn't sent. Put the text in a file and use /attach.", MaxChatLine>>10)
+				continue
+			}
 			fmt.Fprintf(c.env.Stdout, "That was too long: the last %s characters were left out, so it wasn't sent.\n", groupDigits(n))
 			fmt.Fprintln(c.env.Stdout, "Press Up and Enter to send the shorter version, or put the text in a file and use /attach.")
 			fmt.Fprintln(c.env.Stdout)
@@ -312,6 +324,7 @@ func (c *chat) bye() int {
 // the history (Up arrow).
 func (c *chat) turn(text string) {
 	env := c.env
+	from := c.from
 	c.history = append(c.history, attach.Message(c.files, text))
 	c.unsent = text // until a reply arrives
 	msgs, raw := c.prepare()
@@ -381,19 +394,21 @@ func (c *chat) turn(text string) {
 	reply := ""
 	if resp != nil {
 		reply = resp.Text()
-		model := nonEmpty(resp.Model, req.Model)
-		c.addUsage(model, resp.Usage)
-		c.addCacheSavings(model, resp.Usage)
+		if err == nil || hasTokens(resp.Usage) {
+			model := nonEmpty(resp.Model, req.Model)
+			c.addUsage(model, resp.Usage)
+			c.addCacheSavings(model, resp.Usage)
+		}
 		if err == nil {
 			c.est.Calibrate(raw, cost.PromptTokens(resp.Usage))
 		}
 	}
 	if err != nil && ctx.Err() != nil && errors.Is(err, context.Canceled) {
-		c.stopped(text, reply)
+		c.stopped(text, reply, from)
 		return
 	}
 	if err != nil {
-		c.history = c.history[:len(c.history)-1]
+		c.dropMessage(from)
 		if wrote {
 			fmt.Fprintln(env.Stderr, "(The reply above is incomplete and won't be part of the conversation.)")
 		}
@@ -413,7 +428,7 @@ func (c *chat) turn(text string) {
 	}
 	if strings.TrimSpace(reply) == "" {
 		// The API refuses an empty assistant turn, so drop the pair.
-		c.history = c.history[:len(c.history)-1]
+		c.dropMessage(from)
 		fmt.Fprintln(env.Stderr, "(Claude sent an empty reply, so this exchange won't be part of the conversation.)")
 	} else {
 		c.history = append(c.history, api.AssistantText(reply))
@@ -424,6 +439,15 @@ func (c *chat) turn(text string) {
 	fmt.Fprintln(env.Stdout)
 }
 
+// dropMessage takes the newest message back out of the conversation after it
+// got no usable reply. from is where sending started before it was added:
+// if the message was so big that older ones were trimmed to make room, they
+// are sent again next time.
+func (c *chat) dropMessage(from int) {
+	c.history = c.history[:len(c.history)-1]
+	c.from = from
+}
+
 // sent notes that the newest message is now part of the conversation: its
 // attached files went with it.
 func (c *chat) sent() {
@@ -432,8 +456,9 @@ func (c *chat) sent() {
 }
 
 // stopped finishes a turn the user stopped with Ctrl-C; text is the message
-// sent and partial the reply text that had arrived.
-func (c *chat) stopped(text, partial string) {
+// sent, partial the reply text that had arrived and from where sending started
+// before the message (see dropMessage).
+func (c *chat) stopped(text, partial string, from int) {
 	env := c.env
 	// The API refuses an assistant turn that ends in white space.
 	partial = strings.TrimRightFunc(partial, unicode.IsSpace)
@@ -443,7 +468,7 @@ func (c *chat) stopped(text, partial string) {
 		fmt.Fprintln(env.Stderr, "(Stopped. Claude will remember its reply up to here.)")
 		c.autosave()
 	} else {
-		c.history = c.history[:len(c.history)-1]
+		c.dropMessage(from)
 		if c.in.interactive {
 			fmt.Fprintln(env.Stderr, "(Stopped before Claude replied. "+c.howToGetBack(text)+")")
 		} else {
@@ -465,6 +490,7 @@ type chatInput struct {
 	editor      *lineedit.Editor
 	history     *lineedit.History
 	interactive bool
+	cut         int // bytes left out of the last line (without the editor)
 }
 
 func newChatInput(env Env) *chatInput {
@@ -520,7 +546,8 @@ func (ci *chatInput) read(prompt string) (string, error) {
 	if ci.interactive {
 		fmt.Fprint(ci.out, prompt)
 	}
-	s, err := readLimitedLine(ci.in, MaxChatLine)
+	s, cut, err := readLimitedLine(ci.in, MaxChatLine)
+	ci.cut = cut
 	if err != nil && !(errors.Is(err, io.EOF) && s != "") {
 		if ci.interactive && errors.Is(err, io.EOF) {
 			fmt.Fprintln(ci.out)
@@ -530,31 +557,33 @@ func (ci *chatInput) read(prompt string) (string, error) {
 	return strings.TrimRight(s, "\r\n"), nil
 }
 
-// dropped is how many characters of the last line were left out because it
-// was too long (line editor only).
+// dropped is how much of the last line was left out because it was too long:
+// characters with the line editor, bytes without.
 func (ci *chatInput) dropped() int {
 	if ci.editor == nil {
-		return 0
+		return ci.cut
 	}
 	return ci.editor.Dropped
 }
 
-// readLimitedLine reads one line, keeping at most limit bytes of it (the
-// rest of a longer line is read and dropped).
-func readLimitedLine(r *bufio.Reader, limit int) (string, error) {
+// readLimitedLine reads one line, keeping at most limit bytes of it. The
+// rest of a longer line is read and dropped; cut is how many bytes that was.
+func readLimitedLine(r *bufio.Reader, limit int) (line string, cut int, err error) {
 	var b []byte
 	for {
 		chunk, err := r.ReadSlice('\n')
-		if len(b) < limit {
-			room := limit - len(b)
-			if len(chunk) < room {
-				room = len(chunk)
-			}
-			b = append(b, chunk[:room]...)
+		room := limit - len(b)
+		if len(chunk) < room {
+			room = len(chunk)
 		}
+		b = append(b, chunk[:room]...)
+		cut += len(chunk) - room
 		if errors.Is(err, bufio.ErrBufferFull) {
 			continue
 		}
-		return string(b), err
+		if cut > 0 && len(chunk) > 0 && chunk[len(chunk)-1] == '\n' {
+			cut-- // a line of exactly limit bytes only lost its line end
+		}
+		return string(b), cut, err
 	}
 }

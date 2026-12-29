@@ -258,11 +258,11 @@ func Find(dir, name string) (string, bool) {
 
 // FileName turns a name the user typed ("Trip plans") into a file name for
 // the chats folder ("Trip plans.json"). Case and spaces are kept so the file
-// is easy to find; characters that Windows, macOS or Linux refuse in file
+// is easy to find; quotes around the name are dropped, and characters that Windows, macOS or Linux refuse in file
 // names become "-". A trailing ".json" is accepted. It fails when nothing
 // usable is left.
 func FileName(name string) (string, error) {
-	n := strings.TrimSpace(name)
+	n := Unquote(name)
 	if strings.EqualFold(filepath.Ext(n), Ext) {
 		n = n[:len(n)-len(Ext)]
 	}
@@ -368,6 +368,16 @@ func truncateRunes(s string, n int) string {
 	return s
 }
 
+// Unquote trims spaces and one pair of quotes around a name or path: people
+// type them out of habit, and terminals add them to a dragged file's path.
+func Unquote(s string) string {
+	s = strings.TrimSpace(s)
+	if n := len(s); n >= 2 && (s[0] == '"' || s[0] == '\'') && s[n-1] == s[0] {
+		s = strings.TrimSpace(s[1 : n-1])
+	}
+	return s
+}
+
 // IsPath reports whether what the user typed after /save or /load is a path
 // to a file (it has a folder separator or starts with "~") rather than a
 // name in the chats folder.
@@ -383,10 +393,7 @@ func ExpandPath(p, home string) (string, error) { return ExpandPathExt(p, home, 
 
 // ExpandPathExt is ExpandPath adding ext (such as ".md") instead of ".json".
 func ExpandPathExt(p, home, ext string) (string, error) {
-	p = strings.TrimSpace(p)
-	if len(p) >= 2 && (p[0] == '"' && p[len(p)-1] == '"' || p[0] == '\'' && p[len(p)-1] == '\'') {
-		p = p[1 : len(p)-1] // a path pasted with quotes around it
-	}
+	p = Unquote(p)
 	if p == "" || strings.HasSuffix(p, "/") || strings.HasSuffix(p, `\`) || p == "~" {
 		return "", errors.New("that's a folder; add a file name, for example ~/chats/trip.json")
 	}

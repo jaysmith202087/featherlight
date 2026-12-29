@@ -60,7 +60,13 @@ func runChats(env Env) int {
 			fmt.Fprintln(env.Stderr, "featherlight: say which chat to open, for example: featherlight chats open 1")
 			return ExitUsage
 		}
-		return runChat(env.withArgs(append([]string{"--resume", args[0]}, args[1:]...)...))
+		// A name with spaces needs no quotes: it ends at the first option.
+		n := 1
+		for n < len(args) && !strings.HasPrefix(args[n], "-") {
+			n++
+		}
+		name := strings.Join(args[:n], " ")
+		return runChat(env.withArgs(append([]string{"--resume", name}, args[n:]...)...))
 	case "help":
 		chatsUsage(env.Stdout)
 		return ExitOK
@@ -187,7 +193,7 @@ func explainLoad(err error, arg, list string) string {
 }
 
 func chatsShow(env Env, args []string) int {
-	if len(args) != 1 {
+	if len(args) == 0 {
 		fmt.Fprintln(env.Stderr, "featherlight: say which chat to show, for example: featherlight chats show 1")
 		return ExitUsage
 	}
@@ -195,7 +201,7 @@ func chatsShow(env Env, args []string) int {
 	if !ok {
 		return ExitError
 	}
-	_, ch, ok := openChatArg(env, store, args[0])
+	_, ch, ok := openChatArg(env, store, strings.Join(args, " "))
 	if !ok {
 		return ExitError
 	}
@@ -208,6 +214,9 @@ func chatsShow(env Env, args []string) int {
 func chatsExport(env Env, args []string) int {
 	if len(args) < 1 || len(args) > 2 {
 		fmt.Fprintln(env.Stderr, "featherlight: usage: featherlight chats export <chat> [file.md]")
+		if len(args) > 2 {
+			fmt.Fprintln(env.Stderr, "Put quotes around a name with spaces, or use the chat's number from 'featherlight chats'.")
+		}
 		return ExitUsage
 	}
 	store, ok := openStore(env)

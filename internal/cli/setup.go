@@ -319,7 +319,7 @@ func setupWizard(env Env, store *config.Store) int {
 			if code := ensureSettings(env, store); code != ExitOK {
 				return code
 			}
-			fmt.Fprintln(w, "Kept your saved key. You're all set.")
+			fmt.Fprintln(w, "Kept your saved key. You're all set. To start chatting, run: featherlight")
 			return ExitOK
 		}
 		fmt.Fprintln(w)
@@ -366,7 +366,7 @@ func setupWizard(env Env, store *config.Store) int {
 			setupPickModel(env, p, store, cat)
 			fmt.Fprintln(w)
 		}
-		fmt.Fprintln(w, "You're all set. Run 'featherlight help' to see what you can do.")
+		fmt.Fprintln(w, "You're all set. To start chatting, run: featherlight")
 		return ExitOK
 	}
 	fmt.Fprintln(env.Stderr, "No key was saved. Run 'featherlight setup' again when you have your key.")

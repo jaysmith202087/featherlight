@@ -40,7 +40,7 @@ func slashCommands() []slashCommand {
 		{"export", []string{"md"}, "[name]", "save this conversation as a Markdown (.md) file", (*chat).cmdExport},
 		{"clear", []string{"cls"}, "", "clear the screen (the conversation goes on)", (*chat).cmdClear},
 		{"cost", []string{"usage", "tokens"}, "", "show the tokens used and estimated cost", (*chat).cmdCost},
-		{"context", []string{"ctx", "budget"}, "[size]", "show how much of the chat is sent; set the budget (tokens or off)", (*chat).cmdContext},
+		{"context", []string{"ctx", "budget"}, "[size]", "show how much of the chat is sent, or change the limit", (*chat).cmdContext},
 		{"quit", []string{"exit", "bye", "q"}, "", "leave (or press Ctrl-D; Ctrl-Z then Enter on Windows)", (*chat).cmdQuit},
 	}
 }
@@ -184,7 +184,7 @@ func (c *chat) cmdHelp(string) bool {
 		if sc.args != "" {
 			left += " " + sc.args
 		}
-		fmt.Fprintf(out, "  %-15s %s\n", left, sc.summary)
+		fmt.Fprintf(out, "  %-16s %s\n", left, sc.summary)
 	}
 	fmt.Fprintln(out, "Start a message with // to send text that begins with /.")
 	if c.in.editor != nil {
@@ -486,7 +486,7 @@ func (c *chat) cmdSave(arg string) bool {
 			c.errorf("%v", err)
 			return false
 		}
-		if p != c.file && fileExists(p) && !c.confirmed("save "+p) {
+		if p != c.file && fileExists(p) && !sameFile(p, c.file) && !c.confirmed("save "+p) {
 			fmt.Fprintf(out, "There is already a saved chat at %s.\n", p)
 			fmt.Fprintf(out, "Type /save %s again to replace it, or choose another name.\n", arg)
 			return false
@@ -504,8 +504,9 @@ func (c *chat) cmdSave(arg string) bool {
 		return false
 	}
 	c.autoFile = false
-	if wasAuto && old != "" && old != path {
+	if wasAuto && old != "" && old != path && !sameFile(old, path) {
 		// Saved under a name: the file autosave picked isn't needed any more.
+		// (sameFile: on Windows and macOS "Trip" and "trip" are one file.)
 		os.Remove(old)
 	}
 	fmt.Fprintf(out, "Saved %d messages to %s\n", len(c.history), path)
@@ -625,6 +626,7 @@ func (c *chat) open(path string, ch *chats.Chat, switchModel bool) {
 	c.system = ch.System
 	c.file, c.title, c.created, c.dirty = path, ch.Title, ch.Created, false
 	c.autoFile = false
+	c.exported = "" // that was the other conversation's
 	if len(c.history) == 0 {
 		c.created = time.Time{}
 	}
@@ -696,6 +698,7 @@ func (c *chat) cmdExport(arg string) bool {
 		return false
 	}
 	var path string
+	arg = chats.Unquote(arg)
 	switch {
 	case arg != "":
 		if chats.IsPath(arg) {
