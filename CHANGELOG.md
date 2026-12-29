@@ -6,7 +6,35 @@ All notable changes to Featherlight are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0-beta] - 2026-12-29
+
+The terminal chat: conversations with streaming, saved chats, file
+attachments, cost estimates, and automatic retries. The first release meant
+for people other than developers; start with docs/GETTING_STARTED.md.
+
+### Fixed
+
+- `/save <name>` on an autosaved chat could delete the chat when the new name
+  was the same file: only upper/lower case changed (Windows, macOS), or the
+  path went through a link.
+- After a message failed or was stopped before a reply, older messages that
+  had been trimmed to make room for it stayed trimmed. Claude now sees them
+  again with the next message.
+- `/export <name>` after `/load` could replace the previous chat's export
+  without asking.
+- Quotes around a chat name (`/save "Trip plans"`) no longer end up in the
+  file name.
+- `featherlight chats open` and `chats show` take names with spaces without
+  quotes; `chat --resume` says to add them.
+- A line over 1 MB from a script or the Windows console is refused with a
+  note instead of being cut and sent.
+- `/cost` no longer counts a request that failed before using any tokens as a
+  reply.
+
 ### Added
+
+- docs/GETTING_STARTED.md, from download to first chat for non-programmers,
+  and an index of the guides (docs/README.md).
 
 - `/attach <file>` in chat: send text files with your next message (up to
   256 KB each, 10 files or 512 KB per message). Shows the size, estimated
@@ -235,5 +263,6 @@ the terminal. Not yet tested against the live API by the automated build
 - 32-bit x86 builds use `GO386=softfloat` (CPUs without SSE2) and 32-bit ARM
   builds use `GOARM=6` (Raspberry Pi Zero/1).
 
-[Unreleased]: https://github.com/jaysmith202087/featherlight/compare/v0.1.0-alpha...HEAD
+[Unreleased]: https://github.com/jaysmith202087/featherlight/compare/v0.2.0-beta...HEAD
+[0.2.0-beta]: https://github.com/jaysmith202087/featherlight/releases/tag/v0.2.0-beta
 [0.1.0-alpha]: https://github.com/jaysmith202087/featherlight/releases/tag/v0.1.0-alpha

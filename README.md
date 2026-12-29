@@ -5,19 +5,19 @@
 claude.ai — Windows 7 SP1, macOS 10.13 High Sierra, 32-bit Linux netbooks —
 using your own Anthropic API key.
 
-> **Status: first alpha, `v0.1.0-alpha` (Day 7 of a 60-day build).** You can
-> save your key, pick a model and ask one-shot questions from the terminal.
-> Interactive chat with saved conversations is in progress on `main` and ships in v0.2; the web
-> page comes in v0.3; v1.0 is planned for Day 60. Expect rough edges. Follow along in [PROGRESS.md](PROGRESS.md);
-> the full roadmap is in [PLAN.md](PLAN.md).
+> **Status: beta, `v0.2.0-beta` (Day 17 of a 60-day build).** The terminal chat
+> is complete; the light web page comes in v0.3 and v1.0 is planned for
+> Day 60. Not yet tested on real Windows 7 or old Mac hardware, so expect
+> rough edges. Follow along in [PROGRESS.md](PROGRESS.md); the full roadmap is
+> in [PLAN.md](PLAN.md).
 
-## What it will do
+## What it is
 
 - **One small file.** A single program under 15 MB using around 30 MB of RAM.
   No installer, no runtime, no Electron.
 - **Terminal chat.** Run `featherlight` and type — works even in the Windows 7
   command prompt.
-- **Light web page.** Run `featherlight serve` and open
+- **Light web page (coming in v0.3).** Run `featherlight serve` and open
   `http://127.0.0.1:8899` in any browser on the laptop, even an outdated one.
   The page works without JavaScript.
 - **Your key, your disk.** You use your own Anthropic API key and pay only for
@@ -26,41 +26,46 @@ using your own Anthropic API key.
 Featherlight does the heavy lifting — the secure connection to Anthropic,
 streaming, history — so the old machine only has to show text.
 
-## Try the alpha
+## Quick start
+
+**New to this? The [getting started guide](docs/GETTING_STARTED.md) goes step
+by step**, including which file to download and how to get a key.
 
 Download the file for your computer from the
-[v0.1.0-alpha release](https://github.com/jaysmith202087/featherlight/releases/tag/v0.1.0-alpha)
-(see [Builds](#builds) for which one), or build from source. Then:
+[releases page](https://github.com/jaysmith202087/featherlight/releases), or
+[build it from source](#building-from-source). Then:
 
 ```
-featherlight setup                                  # paste your API key once
+featherlight setup          # paste your API key once
+featherlight                # chat; /help lists the commands, /quit leaves
+```
+
+What the chat does:
+
+- **Remembers the conversation**, streams replies as they are written, and
+  stops one with Ctrl-C without leaving.
+- **Keeps chats** when you want: `/save` and `/load`, or
+  `featherlight chat --continue`; `/export` for a Markdown copy;
+  `featherlight setup --autosave on` to save every chat.
+- **Takes files and long pastes**: `/attach notes.txt`, `/paste`.
+- **Shows what it costs**: tokens and an estimated price after each reply,
+  `featherlight cost` for the month, `featherlight cost --cap 5` for a warning.
+  Old messages are trimmed and the rest cached so long chats stay affordable.
+- **Copes with bad connections**: tries again by itself and explains errors in
+  plain English.
+- **Works on old consoles**: plain text on Windows 7, look-alikes for
+  characters it can't draw.
+
+For a single question, or in scripts:
+
+```
 featherlight ask "What can I do with an old laptop?"
 featherlight ask --model sonnet "Explain this error:" - < error.txt
 ```
 
-Replies stream in as they are written; Ctrl-C stops one early. Options and
-piping: [docs/ASK.md](docs/ASK.md).
-
-Building from `main`? Run `featherlight` with no arguments to chat: Claude
-remembers the conversation, arrow keys edit your line, Up brings back earlier
-messages, Ctrl-C stops a reply without leaving, and `/quit` leaves.
-`/save` keeps a conversation and `/load` (or `featherlight chat --continue`)
-picks it up later; `featherlight chats` lists saved chats, `/export` writes a
-Markdown copy, and `featherlight setup --autosave on` saves every chat for
-you. `/attach notes.txt` sends a text file with your next message and
-`/paste` takes several lines at once. `/model` switches
-model, `/new` starts over and `/cost` shows the tokens used and what they
-cost. See [docs/CHAT.md](docs/CHAT.md). After each reply a short line shows
-its tokens and estimated price; `featherlight cost` shows this month's
-estimated spending and `featherlight cost --cap 5` sets a monthly
-spending-cap warning: [docs/COST.md](docs/COST.md). Long chats stay
-affordable: past a 32,000-token budget the oldest messages stop being sent,
-and prompt caching makes follow-up messages much cheaper (`/context` shows
-both): [docs/CONTEXT.md](docs/CONTEXT.md). On a flaky connection, or when
-Claude is busy, messages are sent again automatically a few times:
-[docs/NETWORK.md](docs/NETWORK.md). Colors show where the console supports them
-(plain text on the Windows 7 console), and characters the console can't
-draw are shown as look-alikes: [docs/TERMINAL.md](docs/TERMINAL.md).
+All the guides: [docs/](docs/README.md). The ones you're most likely to
+want are [chatting](docs/CHAT.md), [costs](docs/COST.md) and
+[connection problems](docs/NETWORK.md).
 
 ## Your API key
 

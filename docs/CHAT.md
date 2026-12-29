@@ -1,7 +1,8 @@
 # Chatting in the terminal
 
 Run `featherlight` (or `featherlight chat`) and type. Claude sees the whole
-conversation, so you can ask follow-up questions.
+conversation, so you can ask follow-up questions. First time? See
+[Getting started](GETTING_STARTED.md).
 
 ```
 $ featherlight
@@ -35,6 +36,9 @@ newest saved chat.
 | Read one in the terminal | `featherlight chats show 1` (Markdown; pipe it to `less` or `more`) |
 | Save a Markdown copy | `/export` in a chat, or `featherlight chats export 1 [file.md]` |
 | Save every chat automatically | `featherlight setup --autosave on` (off again: `--autosave off`) |
+
+A name with spaces needs no quotes after `featherlight chats open` or `show`,
+nor inside a chat; after `--resume` and `chats export` it does.
 
 `--resume` brings back the chat's model and instructions; `--model` or
 `--system` on the same command line win over the saved ones. With autosave
@@ -130,6 +134,8 @@ removed before the reply is shown on a terminal.
 | `--model <name>` | Model for this chat only: a number from `featherlight models`, a name such as `sonnet`, or a full model ID. |
 | `--max-tokens <n>` | Longest reply to ask for (default: your setting, normally 1024). |
 | `--system "<text>"` | Instructions for the whole chat, for example `"Answer in Spanish"`. |
+| `--continue` | Carry on with the newest saved chat. |
+| `--resume <chat>` | Carry on with a saved chat: a number from `featherlight chats`, a name or a file. |
 
 ## Commands
 
@@ -250,8 +256,8 @@ For a single question, `featherlight ask` (see [ASK.md](ASK.md)) is simpler.
 
 - On Windows, pasting several lines without `/paste` sends each line as its
   own message.
-- One entry can hold 262,144 characters (`/paste`: 1 MB). Longer ones aren't
-  sent; use `/attach` with a part of the text.
+- One entry can hold 262,144 characters (`/paste`, piped lines and the
+  Windows console: 1 MB). Longer ones aren't sent; use `/attach` with a part of the text.
 - On Linux and macOS the terminal shows `^C` where you pressed Ctrl-C during
   a reply. That's the terminal's own echo; nothing is wrong.
 - When old messages stop being sent (past the context budget) they are

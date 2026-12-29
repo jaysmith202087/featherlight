@@ -12,7 +12,7 @@ private vulnerability reporting instead: on the repository page, go to
 ## What we promise about your key
 
 - The key is stored only on your computer, in a file readable only by your
-  user account (from Day 5 of the build), or read from the
+  user account, or read from the
   `ANTHROPIC_API_KEY` environment variable.
 - The key is sent only to the Anthropic API over HTTPS.
 - The key is never written to logs, error messages or chat files.

@@ -34,7 +34,7 @@ func sendWithRetry(ctx context.Context, client *api.Client, stderr io.Writer, ou
 		if out.wrote() {
 			return false
 		}
-		if resp != nil && cost.PromptTokens(resp.Usage)+resp.Usage.OutputTokens > 0 {
+		if resp != nil && hasTokens(resp.Usage) {
 			discard(resp)
 		}
 		resp = nil
@@ -44,6 +44,11 @@ func sendWithRetry(ctx context.Context, client *api.Client, stderr io.Writer, ou
 		return true
 	})
 	return resp, err
+}
+
+// hasTokens reports whether a try got as far as using any tokens.
+func hasTokens(u api.Usage) bool {
+	return cost.PromptTokens(u)+u.OutputTokens > 0
 }
 
 // retryStatus words a coming retry, longest first, for narrow windows.
