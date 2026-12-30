@@ -6,6 +6,14 @@ All notable changes to Featherlight are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `featherlight serve`: a local web server on 127.0.0.1 that opens in your
+  browser (`--port`, `--no-browser`). The page shows the key and model status
+  and has a Stop button; chatting on it comes next. It opens only with the
+  link shown in the window, which has a new random code each time, and it
+  refuses requests from other web sites. See docs/WEB.md.
+
 ## [0.2.0-beta] - 2026-12-29
 
 The terminal chat: conversations with streaming, saved chats, file

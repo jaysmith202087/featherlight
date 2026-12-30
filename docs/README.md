@@ -8,6 +8,7 @@ chat, step by step.
 | Guide | About |
 | --- | --- |
 | [CHAT.md](CHAT.md) | Chatting: commands, attaching files, pasting, editing keys |
+| [WEB.md](WEB.md) | The light web page: starting it, who can open it (being built) |
 | [ASK.md](ASK.md) | One-shot questions, pipes and scripts |
 | [CHATS.md](CHATS.md) | Saved chats: where they are, Markdown export, autosave, file format |
 | [MODELS.md](MODELS.md) | Choosing a Claude model |

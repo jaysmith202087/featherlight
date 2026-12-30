@@ -17,9 +17,10 @@ using your own Anthropic API key.
   No installer, no runtime, no Electron.
 - **Terminal chat.** Run `featherlight` and type — works even in the Windows 7
   command prompt.
-- **Light web page (coming in v0.3).** Run `featherlight serve` and open
-  `http://127.0.0.1:8899` in any browser on the laptop, even an outdated one.
-  The page works without JavaScript.
+- **Light web page (coming in v0.3).** `featherlight serve` opens a page in any
+  browser on the laptop, even an outdated one, with or without JavaScript. The
+  server works already; chatting on the page is being built. See
+  [docs/WEB.md](docs/WEB.md).
 - **Your key, your disk.** You use your own Anthropic API key and pay only for
   what you use. Chats are saved as plain files on your computer. No telemetry.
 

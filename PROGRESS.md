@@ -81,7 +81,10 @@ first unchecked day. Days are tracked by number, not calendar date.
 
 ## Phase 3 — Light web page
 
-- [ ] Day 18 — Local web server bound to 127.0.0.1 only, with a per-session token and CSRF…
+- [x] Day 18 — Local web server bound to 127.0.0.1 only, with a per-session token and CSRF…
+  - 2026-12-30: New `internal/web` and `featherlight serve` (`--port`, `--no-browser`): server on 127.0.0.1 only, new 60-bit access code per run traded for an HttpOnly SameSite=Strict cookie, Host check (DNS rebinding), CSRF token plus Origin/Sec-Fetch-Site checks on every POST, strict CSP and other headers, 1 MB form cap, clean shutdown from Ctrl-C or the page's Stop button. Opens the default browser (rundll32 / open / xdg-open, in its own process group so Ctrl-C doesn't close it). ~20 tests, plus a run in real Chromium with JavaScript on and off. docs/WEB.md.
+  - Decisions: the code is short enough to type (no look-alike letters), with a form for browsers that didn't get the link; port 8899, else the next free one up to 8908; no `--host` option (Day 29's phone mode will need its own rules in `Serve` and `localHost`); no read/write timeouts, so long replies can stream; `html/template` for its automatic escaping although it and the HTTP server take the binary from 7.4 to 10.5 MB (limit 15). About 11 MB of RAM when idle.
+  - Follow-up: Day 19 adds the chat page as routes in `web.New` (the checks in `ServeHTTP` cover every route; forms need the hidden `csrf` field) and removes the "isn't ready yet" text; error pages are padded past 512 bytes for Internet Explorer. Multipart forms (Day 25) need parsing in `ServeHTTP` before the token check. Two security points for Day 30 are in KNOWN_ISSUES.md.
 - [ ] Day 19 — Server-rendered chat page that works with plain form posts and no JavaScript.
 - [ ] Day 20 — CSS for small screens (1024×600 and up), no web fonts, whole page under 30 KB.
 - [ ] Day 21 — Optional ES5 JavaScript (no build step) that streams replies, with a polling fallback…

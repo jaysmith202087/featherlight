@@ -62,6 +62,9 @@ type Env struct {
 	// clearScreen, when set, is called by /clear instead of clearing the
 	// real terminal.
 	clearScreen func()
+	// openBrowser, when set, is called by serve instead of starting a real
+	// browser.
+	openBrowser func(url string) error
 }
 
 // interrupts starts delivering Ctrl-C presses to c and returns the function
@@ -83,12 +86,12 @@ type command struct {
 }
 
 // commands returns every sub-command, in the order help lists them.
-// Later roadmap days add serve here.
 func commands() []command {
 	return []command{
 		{name: "chat", summary: "Chat with Claude in this window (the default)", run: runChat},
 		{name: "chats", summary: "List, read, export and reopen saved chats", run: runChats},
 		{name: "ask", summary: "Ask Claude one question and print the reply", run: runAsk},
+		{name: "serve", summary: "Open Featherlight's web page in your browser", run: runServe},
 		{name: "setup", summary: "Save your Anthropic API key and settings", run: runSetup},
 		{name: "models", summary: "List the Claude models and choose one", run: runModels},
 		{name: "cost", summary: "Show estimated spending, prices and the spending cap", run: runCost},
