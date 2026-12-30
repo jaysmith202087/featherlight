@@ -5,6 +5,21 @@ Remove an entry (or move it to a "Resolved" note in PROGRESS.md) once fixed.
 
 ## Open
 
+- **2026-12-30 — `featherlight serve`: two security points for the Day 30
+  review.** (1) The link given to the browser contains the access code, so
+  other users logged in to the same computer can read it from the process list
+  for a moment. A single-use code for that link would fix it, but antivirus
+  programs that fetch links first could use it up; Jupyter's way (a private
+  file that redirects) is the other option. (2) Cookies are shared between
+  ports of 127.0.0.1, so another local web server opened in the same browser
+  receives the session cookie. Both are described in docs/WEB.md.
+
+- **2026-12-30 — `featherlight serve` not yet tried on real Windows, macOS or
+  old browsers.** Tested with current Chromium on Linux only. On Day 39/40
+  check: the browser opens by itself (Windows 7 with `rundll32`, macOS with
+  `open`), Ctrl-C and the Stop button, no firewall question appears, and the
+  link, code form and Stop button work in IE 8/11 and an old Firefox.
+
 - **2026-12-28 — `/paste` and `/attach` not yet tried on real Windows, and
   the attached-file wrapper not yet tried on the live API.** On Day 39/40
   check on Windows 7 and 10: `/paste`, paste 20+ lines (with tabs, blank
