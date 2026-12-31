@@ -85,7 +85,7 @@ func TestServeOpensPageAndStopsOnCtrlC(t *testing.T) {
 	if !strings.Contains(out, "Stopped.") || strings.Contains(out, "No API key") || strings.Contains(out, "Couldn't open") {
 		t.Errorf("output:\n%s", out)
 	}
-	if !strings.Contains(page, "Your API key is set.") || !strings.Contains(page, "Model: claude-") {
+	if !strings.Contains(page, `name="message"`) || !strings.Contains(page, "Model: claude-") {
 		t.Errorf("page:\n%s", page)
 	}
 	noLeak(t, out, errOut, page)
@@ -107,7 +107,7 @@ func TestServeWithoutKeyOrBrowser(t *testing.T) {
 			t.Errorf("no %q in\n%s", want, out)
 		}
 	}
-	if !strings.Contains(before, "No API key is set yet") || !strings.Contains(after, "Your API key is set") {
+	if !strings.Contains(before, "No API key is set yet") || strings.Contains(before, `name="message"`) || !strings.Contains(after, `name="message"`) {
 		t.Errorf("before:\n%s\nafter:\n%s", before, after)
 	}
 	noLeak(t, out, before, after)

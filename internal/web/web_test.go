@@ -21,7 +21,7 @@ const host = "127.0.0.1:8899"
 
 func newServer(t *testing.T, st Status) *Server {
 	t.Helper()
-	s, err := New(Options{Version: "Featherlight test", Status: func() Status { return st }})
+	s, err := New(Options{Version: "Featherlight test", Status: func() Status { return st }, Chat: &fakeChat{}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +77,9 @@ func TestNothingOpensWithoutTheCookie(t *testing.T) {
 	for _, c := range [][]string{
 		{"GET", "/"}, {"HEAD", "/"}, {"GET", "/nope"}, {"GET", "/stop"},
 		{"GET", "/?code="}, {"GET", "/?code=aaaa-bbbb-cccc"},
-		{"POST", "/stop", "csrf=" + s.csrf}, {"POST", "/signin", "code=wrong"}, {"POST", "/signin", "x=1"},
+		{"POST", "/stop", "csrf=" + s.csrf}, {"POST", "/signin", "code=wrong"},
+		{"POST", "/send", "csrf=" + s.csrf + "&seq=1&message=hi"}, {"POST", "/save", "csrf=" + s.csrf},
+		{"POST", "/new", "csrf=" + s.csrf + "&seq=1"}, {"POST", "/stop-reply", "csrf=" + s.csrf}, {"POST", "/signin", "x=1"},
 		{"GET", "/", "", "Cookie", s.cookie + "=wrong"},
 		{"GET", "/", "", "Cookie", s.cookie + "="},
 		{"GET", "/", "", "Cookie", "other=" + s.session},
@@ -103,8 +105,8 @@ func TestNothingOpensWithoutTheCookie(t *testing.T) {
 			}
 		}
 	}
-	if stopped(s) {
-		t.Fatal("stopped without signing in")
+	if stopped(s) || len(s.opts.Chat.(*fakeChat).calls) != 0 {
+		t.Fatal("did something without signing in")
 	}
 }
 
@@ -251,7 +253,7 @@ func TestHomeShowsSettings(t *testing.T) {
 		want string
 	}{
 		{Status{}, "No API key is set yet."},
-		{Status{KeySet: true}, "Your API key is set.</p>"},
+		{Status{KeySet: true, Model: "claude-x"}, "Model: claude-x."},
 		{Status{Problem: `bad <script>alert(1)</script>`}, "bad &lt;script&gt;alert(1)&lt;/script&gt;"},
 	} {
 		s := newServer(t, c.st)
@@ -427,7 +429,7 @@ func TestTwoCopiesUseDifferentCookies(t *testing.T) {
 
 func TestLogNeverHoldsSecrets(t *testing.T) {
 	var log bytes.Buffer
-	s, err := New(Options{Log: &log})
+	s, err := New(Options{Log: &log, Chat: &fakeChat{}})
 	if err != nil {
 		t.Fatal(err)
 	}

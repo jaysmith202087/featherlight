@@ -5,6 +5,13 @@ Remove an entry (or move it to a "Resolved" note in PROGRESS.md) once fixed.
 
 ## Open
 
+- **2026-12-31 — The web chat page not yet tried in old browsers.** Tested with
+  current Chromium on Linux with JavaScript off. On Day 39/40 check in IE 8/11
+  and an old Firefox: the page reloads itself during a long reply (Chromium
+  ignored a refresh to the same `#latest` address, so each one has a new `?n=`),
+  it opens at the newest question, accents and emoji arrive intact, and Back
+  then Send shows "Your message wasn't sent" with the text kept.
+
 - **2026-12-30 — `featherlight serve`: two security points for the Day 30
   review.** (1) The link given to the browser contains the access code, so
   other users logged in to the same computer can read it from the process list

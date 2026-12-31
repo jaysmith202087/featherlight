@@ -32,6 +32,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -67,6 +68,8 @@ type Options struct {
 	// saved from another window appears on the next reload. It must not
 	// return the key.
 	Status func() Status
+	// Chat is the conversation the page shows. Required.
+	Chat Chat
 	// Log receives problems inside the server; nil discards them.
 	Log io.Writer
 }
@@ -80,19 +83,25 @@ type Server struct {
 	cookie  string // session cookie name
 	routes  map[string]map[string]http.HandlerFunc
 
+	reloads  atomic.Int64  // makes the address of each self-reload new
+	sendWait time.Duration // see the constant; tests shorten it
+
 	quitOnce sync.Once
 	quit     chan struct{} // closed by the Stop button
 }
 
 // New makes a server with fresh random secrets.
 func New(opts Options) (*Server, error) {
+	if opts.Chat == nil {
+		return nil, errors.New("web: no Chat given")
+	}
 	if opts.Status == nil {
 		opts.Status = func() Status { return Status{} }
 	}
 	if opts.Log == nil {
 		opts.Log = io.Discard
 	}
-	s := &Server{opts: opts, cookie: "featherlight", quit: make(chan struct{})}
+	s := &Server{opts: opts, cookie: "featherlight", sendWait: sendWait, quit: make(chan struct{})}
 	var err error
 	if s.code, err = newCode(); err != nil {
 		return nil, err
@@ -105,8 +114,12 @@ func New(opts Options) (*Server, error) {
 	}
 	// Go 1.20's ServeMux can't match methods, so routes are a plain table.
 	s.routes = map[string]map[string]http.HandlerFunc{
-		"/":     {http.MethodGet: s.home},
-		"/stop": {http.MethodPost: s.stop},
+		"/":           {http.MethodGet: s.home},
+		"/send":       {http.MethodPost: s.send},
+		"/stop-reply": {http.MethodPost: s.stopReply},
+		"/new":        {http.MethodPost: s.newChat},
+		"/save":       {http.MethodPost: s.save},
+		"/stop":       {http.MethodPost: s.stop},
 	}
 	return s, nil
 }
@@ -373,15 +386,25 @@ func (s *Server) signIn(w http.ResponseWriter, r *http.Request, code string) {
 }
 
 func (s *Server) home(w http.ResponseWriter, r *http.Request) {
-	s.render(w, http.StatusOK, "home", pageData{Title: "Featherlight", Status: s.opts.Status()})
+	d := pageData{Title: "Featherlight", Status: s.opts.Status(), Chat: s.opts.Chat.View()}
+	if d.Chat.Pending {
+		// Without a different address each time, browsers only jump to
+		// #latest instead of loading the page again.
+		d.Refresh = "/?n=" + strconv.FormatInt(s.reloads.Add(1), 10) + "#latest"
+	}
+	s.render(w, http.StatusOK, "home", d)
 }
 
 // stop is the Stop button: it answers, then ends Serve.
 func (s *Server) stop(w http.ResponseWriter, r *http.Request) {
+	note, ok := s.mayLeave(w, r, "/stop", "Stop Featherlight?")
+	if !ok {
+		return
+	}
 	w.Header().Set("Connection", "close")
 	s.render(w, http.StatusOK, "message", pageData{
 		Title: "Featherlight has stopped",
-		Text:  "You can close this page. To use it again, run: featherlight serve",
+		Text:  strings.TrimSpace(note + " You can close this page. To use it again, run: featherlight serve"),
 	})
 	s.quitOnce.Do(func() { close(s.quit) })
 }

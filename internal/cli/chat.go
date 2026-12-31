@@ -391,24 +391,13 @@ func (c *chat) turn(text string) {
 	if cacheNote {
 		fmt.Fprintln(env.Stderr, "(The API turned down prompt caching, so it's off for the rest of this chat.)")
 	}
-	reply := ""
-	if resp != nil {
-		reply = resp.Text()
-		if err == nil || hasTokens(resp.Usage) {
-			model := nonEmpty(resp.Model, req.Model)
-			c.addUsage(model, resp.Usage)
-			c.addCacheSavings(model, resp.Usage)
-		}
-		if err == nil {
-			c.est.Calibrate(raw, cost.PromptTokens(resp.Usage))
-		}
-	}
-	if err != nil && ctx.Err() != nil && errors.Is(err, context.Canceled) {
-		c.stopped(text, reply, from)
+	stopped := err != nil && ctx.Err() != nil && errors.Is(err, context.Canceled)
+	kept := c.settle(req.Model, from, raw, stopped, resp, err)
+	if stopped {
+		c.stopped(text, kept)
 		return
 	}
 	if err != nil {
-		c.dropMessage(from)
 		if wrote {
 			fmt.Fprintln(env.Stderr, "(The reply above is incomplete and won't be part of the conversation.)")
 		}
@@ -426,17 +415,49 @@ func (c *chat) turn(text string) {
 	if note := resp.StopNote(); note != "" {
 		fmt.Fprintln(env.Stderr, note)
 	}
-	if strings.TrimSpace(reply) == "" {
-		// The API refuses an empty assistant turn, so drop the pair.
-		c.dropMessage(from)
-		fmt.Fprintln(env.Stderr, "(Claude sent an empty reply, so this exchange won't be part of the conversation.)")
-	} else {
-		c.history = append(c.history, api.AssistantText(reply))
-		c.sent()
+	if kept {
 		c.autosave()
+	} else {
+		fmt.Fprintln(env.Stderr, "(Claude sent an empty reply, so this exchange won't be part of the conversation.)")
 	}
 	c.costNotes()
 	fmt.Fprintln(env.Stdout)
+}
+
+// settle brings the conversation and the counters up to date once the newest
+// message has got its reply, failed (err) or was stopped by the user. resp is
+// what arrived, possibly part of a reply or nil; from is where sending
+// started before the message (see dropMessage) and raw its uncorrected size
+// estimate. A stopped reply is kept as far as it got; a failed one isn't. It
+// reports whether the exchange is now part of the conversation. The web page
+// (webchat.go) uses it too.
+func (c *chat) settle(reqModel string, from, raw int, stopped bool, resp *api.MessageResponse, err error) (kept bool) {
+	reply := ""
+	if resp != nil {
+		if err == nil || stopped {
+			reply = resp.Text()
+		}
+		if err == nil || hasTokens(resp.Usage) {
+			model := nonEmpty(resp.Model, reqModel)
+			c.addUsage(model, resp.Usage)
+			c.addCacheSavings(model, resp.Usage)
+		}
+		if err == nil {
+			c.est.Calibrate(raw, cost.PromptTokens(resp.Usage))
+		}
+	}
+	if stopped {
+		// The API refuses an assistant turn that ends in white space.
+		reply = strings.TrimRightFunc(reply, unicode.IsSpace)
+	}
+	if strings.TrimSpace(reply) == "" {
+		// The API refuses an empty assistant turn, so drop the pair.
+		c.dropMessage(from)
+		return false
+	}
+	c.history = append(c.history, api.AssistantText(reply))
+	c.sent()
+	return true
 }
 
 // dropMessage takes the newest message back out of the conversation after it
@@ -455,20 +476,14 @@ func (c *chat) sent() {
 	c.files, c.unsent = nil, ""
 }
 
-// stopped finishes a turn the user stopped with Ctrl-C; text is the message
-// sent, partial the reply text that had arrived and from where sending started
-// before the message (see dropMessage).
-func (c *chat) stopped(text, partial string, from int) {
+// stopped tells the user what became of the message text after Ctrl-C; kept
+// is whether part of a reply had arrived and stays in the conversation.
+func (c *chat) stopped(text string, kept bool) {
 	env := c.env
-	// The API refuses an assistant turn that ends in white space.
-	partial = strings.TrimRightFunc(partial, unicode.IsSpace)
-	if partial != "" {
-		c.history = append(c.history, api.AssistantText(partial))
-		c.sent()
+	if kept {
 		fmt.Fprintln(env.Stderr, "(Stopped. Claude will remember its reply up to here.)")
 		c.autosave()
 	} else {
-		c.dropMessage(from)
 		if c.in.interactive {
 			fmt.Fprintln(env.Stderr, "(Stopped before Claude replied. "+c.howToGetBack(text)+")")
 		} else {
