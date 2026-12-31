@@ -13,6 +13,9 @@ import (
 type pageData struct {
 	Title   string
 	Text    string
+	Refresh string // address to load after 3 seconds; "" means never
+	Action  string // where the "leave" page's buttons go
+	Chat    View
 	Status  Status
 	CSRF    string
 	Version string
@@ -20,33 +23,96 @@ type pageData struct {
 }
 
 // The pages are plain HTML that Internet Explorer 8 can show: no scripts,
-// and no styles yet (Day 20). html/template escapes every value.
-var pages = template.Must(template.New("").Parse(`
+// and no styles yet (Day 20). html/template escapes every value; the text
+// of messages goes through textHTML, which escapes it itself. Hidden fields
+// carry autocomplete="off" because Firefox otherwise puts old values back
+// when the page is reloaded.
+var pages = template.Must(template.New("").Funcs(template.FuncMap{"text": textHTML}).Parse(`
 {{define "top"}}<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{.Title}}</title>
+{{if .Refresh}}<meta http-equiv="refresh" content="3; url={{.Refresh}}">
+{{end}}<title>{{.Title}}</title>
 </head>
 <body>
 <h1>{{.Title}}</h1>
 {{end}}
 
+{{define "token"}}<input type="hidden" name="csrf" value="{{.CSRF}}" autocomplete="off">
+<input type="hidden" name="seq" value="{{.Chat.Seq}}" autocomplete="off">{{end}}
+
 {{define "home"}}{{template "top" .}}
-<p>Featherlight is running on this computer.</p>
 {{if .Status.Problem}}<p><strong>Your settings couldn't be read:</strong> {{.Status.Problem}}</p>
-{{else if .Status.KeySet}}<p>Your API key is set.
-{{- if .Status.Model}} Model: {{.Status.Model}}.{{end}}</p>
-{{else}}<p><strong>No API key is set yet.</strong> In a command window, run
+{{else if .Status.KeySet}}{{if .Status.Model}}<p>Model: {{.Status.Model}}.</p>
+{{end}}{{else}}<p><strong>No API key is set yet.</strong> In a command window, run
 <code>featherlight setup</code>, then reload this page.</p>
-{{end}}<p>Chatting on this page isn't ready yet. Until it is, chat in a command
-window: run <code>featherlight</code>.</p>
-<form method="post" action="/stop">
-<input type="hidden" name="csrf" value="{{.CSRF}}">
+{{end}}{{$last := .Last}}{{range $i, $m := .Chat.Messages}}<div{{if eq $i $last}} id="latest"{{end}}>
+<h2>{{if .FromUser}}You{{else}}Claude{{end}}</h2>
+<p>{{text .Text}}</p>
+</div>
+{{end}}{{if .Chat.Pending}}<h2>Claude</h2>
+{{if .Chat.Partial}}<p>{{text .Chat.Partial}}</p>
+<p><em>Claude is still writing.</em>
+{{- else}}<p><em>{{or .Chat.Waiting "Waiting for Claude."}}</em>
+{{- end}} This page reloads by itself; if it doesn't,
+<a href="{{.Refresh}}">show the latest</a>.</p>
+<form method="post" action="/stop-reply">
+{{template "token" .}}
+<p><input type="submit" value="Stop this reply"></p>
+</form>
+{{else}}{{if or .Chat.Problem .Chat.Notes}}<div id="notes">
+{{if .Chat.Problem}}<p><strong>{{text .Chat.Problem}}</strong></p>
+{{end}}{{range .Chat.Notes}}<p><small>{{.}}</small></p>
+{{end}}</div>
+{{end}}{{if .Status.KeySet}}{{template "compose" .}}
+{{end}}{{end}}<hr>
+{{if .Chat.CanSave}}<form method="post" action="/save">
+{{template "token" .}}
+<p><input type="submit" value="Save this chat"></p>
+</form>
+{{end}}{{if and .Chat.Messages (not .Chat.Pending)}}<form method="post" action="/new">
+{{template "token" .}}
+<p><input type="submit" value="New chat"></p>
+</form>
+{{end}}<form method="post" action="/stop">
+{{template "token" .}}
 <p><input type="submit" value="Stop Featherlight"></p>
 </form>
 <p><small>{{.Version}}</small></p>
+</body>
+</html>
+{{end}}
+
+{{define "compose"}}<form method="post" action="/send" accept-charset="utf-8">
+{{template "token" .}}
+{{if .Chat.OverCap}}<input type="hidden" name="overcap" value="1" autocomplete="off">
+{{end}}<p><label for="message">Your message</label><br>
+<textarea id="message" name="message" rows="6" cols="60">
+{{.Chat.Draft}}</textarea></p>
+<p><input type="submit" value="{{if .Chat.OverCap}}Send anyway{{else}}Send{{end}}"></p>
+</form>{{end}}
+
+{{define "moved"}}{{template "top" .}}
+<p>The chat has changed since the page you sent it from was opened: another
+message was sent, or a new chat was started. <a href="/#latest" target="_blank">Look at the chat</a>
+(in a new window), then send your message if it still fits:</p>
+{{template "compose" .}}
+<p><a href="/#latest">Back to the chat without sending</a></p>
+</body>
+</html>
+{{end}}
+
+{{define "leave"}}{{template "top" .}}
+<p><strong>This chat isn't saved.</strong>
+{{- if .Chat.Pending}} Claude is still writing; going on stops the reply.{{end}}</p>
+<form method="post" action="{{.Action}}">
+{{template "token" .}}
+<p><input type="submit" name="save" value="Save it first">
+<input type="submit" name="discard" value="Go on without saving"></p>
+</form>
+<p><a href="/#latest">Back to the chat</a></p>
 </body>
 </html>
 {{end}}
@@ -72,6 +138,16 @@ access code at the end of it here:</p>
 </html>
 {{end}}
 `))
+
+// Last is the index of the user's newest message, where the page opens.
+func (d pageData) Last() int {
+	for i := len(d.Chat.Messages) - 1; i >= 0; i-- {
+		if d.Chat.Messages[i].FromUser {
+			return i
+		}
+	}
+	return -1
+}
 
 // ieMinError is the size under which Internet Explorer replaces an error
 // page with its own "friendly" one, hiding what we have to say.

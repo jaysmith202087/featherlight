@@ -9,10 +9,15 @@ All notable changes to Featherlight are listed here. The format follows
 ### Added
 
 - `featherlight serve`: a local web server on 127.0.0.1 that opens in your
-  browser (`--port`, `--no-browser`). The page shows the key and model status
-  and has a Stop button; chatting on it comes next. It opens only with the
+  browser (`--port`, `--no-browser`). It opens only with the
   link shown in the window, which has a new random code each time, and it
   refuses requests from other web sites. See docs/WEB.md.
+
+- Chatting on the web page, with plain forms and no JavaScript: replies are
+  written in the background while the page reloads itself, and can be stopped;
+  a message that fails goes back in the box; a double click sends once. Save,
+  New chat and Stop ask before an unsaved chat is lost. Uses the same settings,
+  trimming, caching, retries, cost estimates and spending cap as the terminal.
 
 ## [0.2.0-beta] - 2026-12-29
 

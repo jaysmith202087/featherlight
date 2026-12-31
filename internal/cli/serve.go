@@ -52,7 +52,9 @@ func runServe(env Env) int {
 		fmt.Fprintln(env.Stderr, "featherlight:", err)
 		return ExitError
 	}
+	conv := newWebChat(env, store)
 	srv, err := web.New(web.Options{
+		Chat:    conv,
 		Version: "Featherlight " + version.Get().Version,
 		Status:  func() web.Status { return webStatus(store) },
 		Log:     env.Stderr,
@@ -115,12 +117,18 @@ func runServe(env Env) int {
 	}
 	fmt.Fprintln(w, "To stop, press Ctrl-C here or use the Stop button on the page.")
 
-	if err := srv.Serve(ctx, ln); err != nil {
+	err = srv.Serve(ctx, ln)
+	// Whatever ended it, first keep what an unfinished reply got to.
+	unsaved := conv.close()
+	if err != nil {
 		fmt.Fprintln(env.Stderr, "featherlight: the web page stopped:", err)
 		return ExitError
 	}
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Stopped.")
+	if unsaved {
+		fmt.Fprintln(w, "(The chat on the page wasn't saved.)")
+	}
 	return ExitOK
 }
 
