@@ -5,7 +5,7 @@
 claude.ai — Windows 7 SP1, macOS 10.13 High Sierra, 32-bit Linux netbooks —
 using your own Anthropic API key.
 
-> **Status: beta, `v0.2.0-beta` (Day 17 of a 60-day build).** The terminal chat
+> **Status: beta, `v0.2.0-beta` (Day 20 of a 60-day build).** The terminal chat
 > is complete; the light web page comes in v0.3 and v1.0 is planned for
 > Day 60. Not yet tested on real Windows 7 or old Mac hardware, so expect
 > rough edges. Follow along in [PROGRESS.md](PROGRESS.md); the full roadmap is
@@ -19,7 +19,7 @@ using your own Anthropic API key.
   command prompt.
 - **Light web page (coming in v0.3).** `featherlight serve` opens a page in any
   browser on the laptop, even an outdated one, with or without JavaScript. Chatting
-  works in the current source, still without styling. See
+  works in the current source. See
   [docs/WEB.md](docs/WEB.md).
 - **Your key, your disk.** You use your own Anthropic API key and pay only for
   what you use. Chats are saved as plain files on your computer. No telemetry.

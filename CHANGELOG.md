@@ -19,6 +19,10 @@ All notable changes to Featherlight are listed here. The format follows
   New chat and Stop ask before an unsaved chat is lost. Uses the same settings,
   trimming, caching, retries, cost estimates and spending cap as the terminal.
 
+- A layout for the web page that suits small screens (1024x600 and up, and
+  narrow windows too): one 3.5 KB stylesheet written for browsers as old as
+  Internet Explorer 8, no web fonts, no images.
+
 ## [0.2.0-beta] - 2026-12-29
 
 The terminal chat: conversations with streaming, saved chats, file

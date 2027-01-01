@@ -9,9 +9,8 @@ browser. The browser only talks to Featherlight, over plain HTTP that never
 leaves the laptop, so it can be years out of date: Featherlight makes the
 secure connection to Anthropic itself.
 
-> **Being built.** You can chat on the page now, but it is still plain: no
-> styling, no list of saved chats and no attachments. Those come over the next
-> versions; the [terminal chat](CHAT.md) has everything today.
+> **Being built.** You can chat on the page now, but there is no list of saved
+> chats and no attachments yet. Those come over the next versions; the [terminal chat](CHAT.md) has everything today.
 
 The window shows a link like this one:
 
@@ -60,6 +59,16 @@ and autosave come from your settings and are read again before each message, so
 you can change them in another window. There is one conversation at a time:
 every tab shows the same one. Replies are shown as plain text for now, so
 Markdown such as `**bold**` appears as typed.
+
+## On small and old screens
+
+The page is laid out for a 1024x600 netbook and also fits narrower windows
+and phone-sized ones, without scrolling sideways. Text follows the size set in
+your browser; zoom with Ctrl and + or -. It uses the fonts your computer
+already has and no pictures. Page and stylesheet together are about 5 KB plus
+your conversation, and the browser keeps its copy of the stylesheet. If the
+stylesheet doesn't load, or in a text browser, everything still works, just
+plainer.
 
 ## Who can open it
 

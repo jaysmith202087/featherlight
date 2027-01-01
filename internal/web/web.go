@@ -8,7 +8,7 @@
 //     anything else.
 //   - Each run makes a new random access code. The link printed in the
 //     terminal carries it; opening the link trades the code for a session
-//     cookie. Without the cookie every page answers 403.
+//     cookie. Without the cookie everything but the stylesheet answers 403.
 //   - Requests whose Host isn't this computer are refused, which stops DNS
 //     rebinding (a web site pointing its own name at 127.0.0.1).
 //   - Every POST needs the session's CSRF token, and an Origin or
@@ -247,6 +247,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusNotFound)
 			return
 		}
+		if r.URL.Path == stylePath {
+			style(w, r)
+			return
+		}
 		if r.URL.Path == "/" && r.URL.RawQuery != "" && r.URL.Query().Has(codeField) {
 			s.signIn(w, r, r.URL.Query().Get(codeField))
 			return
@@ -316,6 +320,9 @@ func setHeaders(h http.Header) {
 		"connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
 	h.Set("X-Frame-Options", "DENY")
 	h.Set("X-Content-Type-Options", "nosniff")
+	// Internet Explorer 8-11 otherwise shows "localhost", an intranet
+	// address to it, the way Internet Explorer 7 would.
+	h.Set("X-UA-Compatible", "IE=edge")
 	h.Set("Cross-Origin-Resource-Policy", "same-origin")
 	// Not no-referrer: that makes browsers send "Origin: null" with forms.
 	h.Set("Referrer-Policy", "same-origin")
