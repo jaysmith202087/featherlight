@@ -5,6 +5,14 @@ Remove an entry (or move it to a "Resolved" note in PROGRESS.md) once fixed.
 
 ## Open
 
+- **2027-01-01 — The page's layout not yet seen in old browsers.** Checked in
+  current Chromium at 1024, 800 and 360 pixels wide, and with the newer CSS
+  (`@media`, `box-sizing`) taken out. On Day 39/40 look at it in IE 8/11 and an
+  old Firefox on a 1024x600 screen: nothing scrolls sideways, a long web address
+  wraps, the buttons under the chat share a line, and `http://localhost:8899`
+  looks the same as `127.0.0.1` in IE (the `X-UA-Compatible` header). In IE 8
+  the message box may stick out a few pixels if `box-sizing` is ignored.
+
 - **2026-12-31 — The web chat page not yet tried in old browsers.** Tested with
   current Chromium on Linux with JavaScript off. On Day 39/40 check in IE 8/11
   and an old Firefox: the page reloads itself during a long reply (Chromium

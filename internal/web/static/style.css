@@ -1,0 +1,115 @@
+/* Featherlight's only stylesheet. It has to work in Internet Explorer 8 and
+   other browsers of that age, so the base rules are plain CSS 2.1: no
+   variables, flex, grid, calc() or rem, no web fonts and no images. Anything
+   newer may only be decoration. Browsers that don't know @media skip that
+   part and get the layout for a laptop screen.
+   The tests in style_test.go check these rules, the size and the contrast. */
+
+html { background: #f3f4f6; }
+
+body {
+  margin: 0;
+  background: #f3f4f6;
+  color: #1f2328;
+  font-family: "Segoe UI", "Lucida Grande", "DejaVu Sans", Verdana, Arial, sans-serif;
+  font-size: 100%; /* whatever size the user has set */
+  line-height: 1.45;
+}
+
+/* 46em is a comfortable line length, and leaves room on a 1024-pixel
+   screen for the list of chats beside it. */
+#page {
+  max-width: 46em;
+  margin: 0 auto;
+  padding: 0 1em 0.5em;
+}
+
+/* Short screens lose a lot to the browser's own toolbars: keep the bar low. */
+.bar {
+  overflow: hidden; /* contains the floats */
+  margin-bottom: 0.75em;
+  padding: 0.4em 0;
+  border-bottom: 1px solid #c9ced6;
+}
+.bar h1 { float: left; margin: 0; font-size: 1.2em; line-height: 1.4; }
+.bar p { float: right; margin: 0; font-size: 0.85em; line-height: 1.98; color: #57606a; }
+
+p { margin: 0.5em 0; }
+a { color: #0b57a4; }
+small { font-size: 0.85em; }
+hr { height: 1px; margin: 0.75em 0 0.25em; border: 0; background: #c9ced6; color: #c9ced6; }
+code { font-family: Consolas, Menlo, "DejaVu Sans Mono", "Courier New", monospace; }
+
+/* Messages. A long web address must not make the page wider. */
+.msg {
+  margin: 0 0 0.75em;
+  padding: 0.4em 0.75em;
+  border: 1px solid #d5d9e0;
+  background: #ffffff;
+  color: #1f2328;
+  word-wrap: break-word;
+}
+.you { border-color: #b9cfe8; background: #e6effa; color: #1f2328; }
+.msg h2 { margin: 0; font-size: 0.85em; color: #57606a; }
+.you h2 { color: #0b4a8a; }
+.msg p { margin: 0.15em 0 0.25em; }
+.wait { color: #57606a; }
+
+#notes { margin: 0 0 0.75em; word-wrap: break-word; }
+#notes p { margin: 0.25em 0; color: #57606a; }
+.problem, #notes .problem {
+  padding: 0.5em 0.75em;
+  border: 1px solid #d9a3a3;
+  background: #fdf0f0;
+  color: #8a1c1c;
+  word-wrap: break-word;
+}
+
+/* Forms. */
+label { font-weight: bold; }
+textarea {
+  width: 100%;
+  height: 5.8em;
+  margin: 0.25em 0 0;
+  padding: 0.4em;
+  -moz-box-sizing: border-box;
+  box-sizing: border-box;
+  border: 1px solid #7d8590;
+  background: #ffffff;
+  color: #1f2328;
+  font-family: inherit;
+  font-size: 1em;
+  line-height: 1.4;
+}
+input { font-family: inherit; font-size: 1em; }
+.button {
+  padding: 0.3em 0.9em;
+  border: 1px solid #7d8590;
+  background: #ffffff;
+  color: #1f2328;
+  cursor: pointer;
+  -webkit-appearance: none;
+}
+.button:hover { background: #e4e7eb; color: #1f2328; }
+.main { border-color: #0b4a8a; background: #0b57a4; color: #ffffff; font-weight: bold; }
+.main:hover { background: #0b4a8a; color: #ffffff; }
+
+/* The buttons under the chat share one line. */
+.actions form, .actions p { display: inline; }
+.actions .button { margin: 0.35em 0.35em 0.35em 0; font-size: 0.85em; }
+.version { margin: 0.25em 0; color: #57606a; }
+
+/* Narrow windows and phones: use the full width, and make buttons easy to
+   hit with a finger. */
+@media (max-width: 600px) {
+  #page { padding: 0 0.5em 0.5em; }
+  .bar h1, .bar p { float: none; }
+  .bar p { line-height: 1.4; }
+  .msg { padding: 0.4em 0.5em; }
+  .button, .actions .button { padding: 0.6em 1em; font-size: 1em; }
+}
+
+@media print {
+  form, hr, .version { display: none; }
+  .msg { border: 0; }
+}
